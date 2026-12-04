@@ -63,6 +63,50 @@ AI mode produces: an opening paragraph without a heading, 3-5 descriptive `<h2>`
 
 ## Flow
 
+```mermaid
+flowchart TD
+    A["Weekly scheduler (site timezone)<br/>or Process now / WP-CLI"] --> B["Fetch channel RSS"]
+    B --> C{"New video?"}
+    C -- Yes --> D{"Short? (≤ 180 s)"}
+    D -- No --> SK["Status: skipped"]
+    D -- Yes --> PEN["Status: pending"]
+    C -- No --> QU
+    PEN --> QU["Queue: pending + failed with < 3 attempts<br/>(max videos per run)"]
+
+    QU --> T["1. Fetch transcript via Supadata<br/>(stored in DB once per video)"]
+    T --> TC{"Transcript needed<br/>but missing?"}
+    TC -- Yes --> NT["Status: needs_transcript + email"]
+    TC -- No --> G{"AI enabled?"}
+
+    G -- Yes --> AI["2. AI writes article per language + FAQ"]
+    AI --> QA{"Quality gate"}
+    QA -- Fail --> RW["AI rewrites once"]
+    RW --> QG
+    QA -- Pass --> QG
+    G -- No --> PL["2. Transcript becomes one article<br/>(video language, no FAQ)"]
+    PL --> QG
+
+    QG{"3. Quality gate<br/>length, headings, FAQ, language"} --> DUP{"Similar to an<br/>existing post?"}
+    DUP -- Yes --> DU["Status: duplicate + email"]
+    DUP -- No --> DRY{"Dry-run?"}
+    DRY -- Yes --> DR["Status: dryrun (nothing published)"]
+    DRY -- No --> LANG{"All languages exist<br/>in Polylang?"}
+    LANG -- No --> FL["Status: failed + email<br/>(no post created)"]
+    LANG -- Yes --> GATE{"Passed quality gate?"}
+    GATE -- No --> DRF["Save as draft + email"]
+    GATE -- Yes --> PUB["Publish or schedule<br/>(publish mode, daily limit, publish delay)"]
+    PUB --> LNK["Set language, categories, tags, thumbnail<br/>link Polylang translations"]
+    DRF --> LNK
+
+    LNK --> W["After the queue: check published videos"]
+    W --> WC{"Deleted, private,<br/>or title changed?"}
+    WC -- Yes --> WE["Flag in log + email"]
+    WC -- No --> END["Summary + heartbeat ping"]
+    WE --> END
+```
+
+Any unexpected error marks the video `failed` and sends an email; it is retried on the next run (up to 3 attempts). A separate cleanup cron runs daily.
+
 1. The scheduler (weekly, site timezone) fetches the channel RSS.
 2. New videos are checked for duration; only Shorts (≤ 180 seconds) continue.
 3. The transcript is fetched via Supadata and stored (required before the next step).
