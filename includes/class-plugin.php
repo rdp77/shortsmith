@@ -1,0 +1,22 @@
+<?php
+namespace Shortsmith;
+
+defined( 'ABSPATH' ) || exit;
+
+class Plugin {
+	public static function boot(): void {
+		Migrator::maybe_run();
+		Notifier::boot();
+		Scheduler::boot();
+		Seo::boot();
+		Embed::boot();
+
+		if ( is_admin() ) {
+			Admin::boot();
+			Ajax::boot();
+		}
+		if ( defined( 'WP_CLI' ) && WP_CLI ) {
+			\WP_CLI::add_command( 'shortsmith', Cli::class );
+		}
+	}
+}

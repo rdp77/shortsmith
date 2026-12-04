@@ -1,0 +1,26 @@
+<?php
+/**
+ * Plugin Name: Shortsmith
+ * Description: Menempa YouTube Shorts milik sendiri menjadi artikel Indonesia dan Inggris (lengkap dengan FAQ schema), terbit otomatis tiap minggu.
+ * Version: 0.5.0
+ * Author: rdp77
+ * Author URI: https://ravidwiputra.web.id
+ * Requires at least: 6.0
+ * Requires PHP: 8.1
+ * License: GPL-2.0-or-later
+ * Text Domain: shortsmith
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+define( 'SHORTSMITH_VERSION', '0.5.0' );
+define( 'SHORTSMITH_FILE', __FILE__ );
+define( 'SHORTSMITH_DIR', plugin_dir_path( __FILE__ ) );
+define( 'SHORTSMITH_URL', plugin_dir_url( __FILE__ ) );
+
+require_once SHORTSMITH_DIR . 'includes/autoload.php';
+
+register_activation_hook( __FILE__, [ \Shortsmith\Activator::class, 'activate' ] );
+register_deactivation_hook( __FILE__, [ \Shortsmith\Activator::class, 'deactivate' ] );
+
+add_action( 'plugins_loaded', [ \Shortsmith\Plugin::class, 'boot' ] );

@@ -1,0 +1,24 @@
+<?php
+namespace Shortsmith;
+
+defined( 'ABSPATH' ) || exit;
+
+class Activator {
+	public static function activate(): void {
+		if ( version_compare( PHP_VERSION, '8.1', '<' ) ) {
+			deactivate_plugins( plugin_basename( SHORTSMITH_FILE ) );
+			wp_die( 'Shortsmith membutuhkan PHP 8.1 atau lebih baru.' );
+		}
+		Migrator::run();
+		if ( ! get_option( 'shortsmith_activated_at' ) ) {
+			update_option( 'shortsmith_activated_at', time(), false );
+		}
+		Scheduler::reschedule();
+	}
+
+	public static function deactivate(): void {
+		foreach ( [ 'shortsmith_run', 'shortsmith_run_now', 'shortsmith_cleanup', 'shortsmith_complete' ] as $hook ) {
+			wp_clear_scheduled_hook( $hook );
+		}
+	}
+}

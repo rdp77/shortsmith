@@ -1,0 +1,483 @@
+<?php
+namespace Shortsmith;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Endpoint AJAX admin: tes koneksi (AI, YouTube, email) dan kontrol job.
+ * Tes memakai nilai yang sedang ada di form (belum disimpan) lewat Settings::override().
+ */
+class Ajax {
+	const NONCE = 'shortsmith_ajax';
+
+	public static function boot(): void {
+		foreach ( [ 'test_ai', 'test_youtube', 'test_supadata', 'test_mail', 'run_start', 'run_sync', 'progress', 'reveal_secret', 'fetch_transcript', 'test_polylang', 'repair_polylang' ] as $a ) {
+			add_action( 'wp_ajax_shortsmith_' . $a, [ self::class, 'handle_' . $a ] );
+		}
+	}
+
+	private static function guard(): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( [ 'message' => 'Tidak diizinkan.' ], 403 );
+		}
+		check_ajax_referer( self::NONCE, 'nonce' );
+	}
+
+	private static function apply_form(): void {
+		if ( isset( $_POST['s'] ) && is_array( $_POST['s'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification
+			Settings::override( Settings::sanitize( wp_unslash( $_POST['s'] ) ) ); // phpcs:ignore WordPress.Security.NonceVerification,WordPress.Security.ValidatedSanitizedInput
+		}
+	}
+
+	private static function result( bool $ok, string $title, array $lines = [], string $details = '' ): void {
+		wp_send_json_success( [ 'ok' => $ok, 'title' => $title, 'lines' => $lines, 'details' => $details ] );
+	}
+
+	/* ---------- Tes ---------- */
+
+	public static function handle_test_ai(): void {
+		self::guard();
+		self::apply_form();
+		@set_time_limit( 0 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+
+		$mode     = sanitize_key( wp_unslash( $_POST['mode'] ?? 'ping' ) ); // phpcs:ignore WordPress.Security.NonceVerification
+		$provider = Provider_Factory::make();
+		$label    = 'openai' === Settings::get( 'provider' ) ? 'OpenAI-compatible' : 'Gemini';
+		$t0       = microtime( true );
+
+		try {
+			if ( 'video' === $mode ) {
+				self::test_video( $provider, $label );
+				return;
+			}
+
+			$r       = $provider->ping();
+			$elapsed = round( microtime( true ) - $t0, 1 );
+			self::result(
+				true,
+				'Koneksi AI berhasil',
+				[
+					"Provider: {$label}",
+					'Model: ' . $r['model'],
+					'Balasan: ' . mb_substr( $r['reply'], 0, 80 ),
+					"Latensi: {$elapsed} detik",
+					'Token: ' . $r['usage']['in'] . ' masuk / ' . $r['usage']['out'] . ' keluar',
+				]
+			);
+		} catch ( \Throwable $e ) {
+			self::result( false, 'Koneksi AI gagal', [ "Provider: {$label}", $e->getMessage() ] );
+		}
+	}
+
+	private static function test_video( Provider $provider, string $label ): void {
+		global $wpdb;
+
+		if ( $provider->needs_transcript() ) {
+			self::result( false, 'Tes video tidak tersedia', [ "{$label} hanya menerima teks (butuh transkrip). Gunakan \"Tes koneksi AI\" atau \"Tes Supadata\"." ] );
+		}
+
+		$vid   = sanitize_text_field( wp_unslash( $_POST['video_id'] ?? '' ) ); // phpcs:ignore WordPress.Security.NonceVerification
+		$title = '';
+		if ( '' === $vid ) {
+			$row = $wpdb->get_row( 'SELECT video_id, title FROM ' . Db::table( 'videos' ) . ' ORDER BY id DESC LIMIT 1', ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
+			if ( $row ) {
+				$vid   = (string) $row['video_id'];
+				$title = (string) $row['title'];
+			} else {
+				$feed = Youtube::fetch_feed( (string) Settings::get( 'channel_id' ) );
+				$last = end( $feed );
+				if ( ! $last ) {
+					self::result( false, 'Tes video gagal', [ 'Tidak ada video di feed. Isi Channel ID atau masukkan ID video secara manual.' ] );
+				}
+				$vid   = $last['video_id'];
+				$title = $last['title'];
+			}
+		}
+		$vid = preg_replace( '/[^A-Za-z0-9_-]/', '', $vid );
+
+		$langs   = Languages::targets();
+		$t0      = microtime( true );
+		$res     = $provider->generate( [ 'video_id' => $vid, 'title' => $title ], '', '', [ 'langs' => $langs ] );
+		$elapsed = round( microtime( true ) - $t0, 1 );
+		$parsed  = Output_Parser::parse( $res['text'], $langs );
+
+		$min   = (int) Settings::get( 'min_words' );
+		$gate  = [];
+		$lines = [
+			"Video: {$vid}",
+			'Model: ' . $res['model'],
+			"Latensi: {$elapsed} detik",
+			'Token: ' . $res['usage']['in'] . ' masuk / ' . $res['usage']['out'] . ' keluar',
+		];
+		foreach ( $parsed as $lang => $a ) {
+			$gate    = array_merge( $gate, Quality_Gate::check( $a, (string) $lang, $min, true ) );
+			$lines[] = strtoupper( (string) $lang ) . ': ' . $a['title'] . ' (' . Quality_Gate::word_count( Quality_Gate::plain( $a['content_html'] ) ) . ' kata, ' . count( $a['faq'] ) . ' FAQ)';
+		}
+		$lines[] = $gate ? 'Quality gate: GAGAL (' . implode( '; ', $gate ) . ')' : 'Quality gate: lolos';
+
+		self::result( true, 'Tes video berhasil (tidak ada yang disimpan)', $lines, mb_substr( Quality_Gate::plain( reset( $parsed )['content_html'] ), 0, 1200 ) );
+	}
+
+	public static function handle_test_youtube(): void {
+		self::guard();
+		self::apply_form();
+
+		$channel = (string) Settings::get( 'channel_id' );
+		$key     = (string) Settings::get( 'youtube_api_key' );
+		if ( '' === $channel || '' === $key ) {
+			self::result( false, 'Pengaturan belum lengkap', [ 'Isi Channel ID dan YouTube API key dulu.' ] );
+		}
+
+		try {
+			$feed = Youtube::fetch_feed( $channel );
+			if ( ! $feed ) {
+				self::result( false, 'Feed kosong', [ 'RSS terbaca tapi belum berisi video.' ] );
+			}
+			$recent  = array_slice( array_reverse( $feed ), 0, 5 );
+			$details = Youtube::fetch_details( array_column( $recent, 'video_id' ), $key );
+
+			$lines = [ 'Feed RSS: ' . count( $feed ) . ' video terbaca', 'YouTube Data API: key valid' ];
+			foreach ( $recent as $v ) {
+				$d       = $details[ $v['video_id'] ] ?? null;
+				$lines[] = $d
+					? sprintf( '%s | %d detik | %s | %s', $v['video_id'], $d['duration'], ( $d['duration'] > 0 && $d['duration'] <= Youtube::SHORTS_MAX_SECONDS ) ? 'Shorts' : 'bukan Shorts', mb_substr( $d['title'], 0, 50 ) )
+					: $v['video_id'] . ' | detail tidak tersedia (private/dihapus)';
+			}
+			self::result( true, 'YouTube berjalan', $lines );
+		} catch ( \Throwable $e ) {
+			self::result( false, 'YouTube gagal', [ $e->getMessage() ] );
+		}
+	}
+
+	public static function handle_test_mail(): void {
+		self::guard();
+		self::apply_form();
+		delete_transient( 'shortsmith_mail_failed' );
+
+		$ok  = Notifier::send_test();
+		$err = get_transient( 'shortsmith_mail_failed' );
+		$to  = Settings::recipient();
+
+		if ( $ok && ! $err ) {
+			self::result( true, 'Email tes dikirim', [ "Tujuan: {$to}", 'Metode: ' . ( Settings::get( 'smtp_enabled' ) ? 'SMTP ' . Settings::get( 'smtp_host' ) : 'wp_mail bawaan' ), 'Cek inbox (dan folder spam).' ] );
+		}
+		self::result( false, 'Email tes gagal', [ "Tujuan: {$to}", $err ? (string) $err : 'wp_mail mengembalikan false.' ] );
+	}
+
+	public static function handle_test_supadata(): void {
+		global $wpdb;
+		self::guard();
+		self::apply_form();
+		@set_time_limit( 0 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+
+		$key = (string) Settings::get( 'supadata_api_key' );
+		if ( '' === $key ) {
+			self::result( false, 'Pengaturan belum lengkap', [ 'Isi Supadata API key dulu.' ] );
+		}
+
+		$vid = preg_replace( '/[^A-Za-z0-9_-]/', '', sanitize_text_field( wp_unslash( $_POST['video_id'] ?? '' ) ) ); // phpcs:ignore WordPress.Security.NonceVerification
+		$row = null;
+		if ( '' === $vid ) {
+			$row = $wpdb->get_row( 'SELECT * FROM ' . Db::table( 'videos' ) . ' ORDER BY id DESC LIMIT 1', ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
+			if ( $row ) {
+				$vid = (string) $row['video_id'];
+			} else {
+				try {
+					$feed = Youtube::fetch_feed( (string) Settings::get( 'channel_id' ) );
+					$last = end( $feed );
+					$vid  = $last ? (string) $last['video_id'] : '';
+				} catch ( \Throwable $e ) {
+					$vid = '';
+				}
+			}
+		}
+		if ( '' === $vid ) {
+			self::result( false, 'Tes Supadata gagal', [ 'Masukkan ID video, atau isi Channel ID agar video terbaru bisa dipakai.' ] );
+		}
+
+		try {
+			$t0      = microtime( true );
+			$r       = Supadata::fetch( $vid, $key, (string) Settings::get( 'supadata_mode' ), (string) Settings::get( 'supadata_lang' ) );
+			$elapsed = round( microtime( true ) - $t0, 1 );
+
+			$saved = false;
+			if ( null === $row ) {
+				$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', $vid ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
+			}
+			if ( $row && '' === trim( (string) $row['transcript'] ) ) {
+				$wpdb->update( Db::table( 'videos' ), [ 'transcript' => $r['text'], 'transcript_lang' => $r['lang'], 'transcript_source' => 'supadata', 'transcript_at' => Db::now(), 'updated_at' => Db::now() ], [ 'video_id' => $vid ] );
+				$saved = true;
+			}
+
+			self::result(
+				true,
+				'Supadata berjalan',
+				[
+					"Video: {$vid}",
+					'Mode: ' . Settings::get( 'supadata_mode' ),
+					'Bahasa transkrip: ' . ( $r['lang'] ?: '-' ),
+					'Panjang: ' . $r['words'] . ' kata',
+					"Latensi: {$elapsed} detik",
+					$saved ? 'Transkrip disimpan ke video ini.' : 'Tidak disimpan (video belum ada di daftar atau sudah punya transkrip).',
+				],
+				mb_substr( $r['text'], 0, 800 )
+			);
+		} catch ( \Throwable $e ) {
+			self::result( false, 'Supadata gagal', [ "Video: {$vid}", $e->getMessage() ] );
+		}
+	}
+
+	/** Ambil (atau ambil ulang) transkrip satu video dari daftar video. */
+	public static function handle_fetch_transcript(): void {
+		global $wpdb;
+		self::guard();
+		@set_time_limit( 0 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+
+		$vid = preg_replace( '/[^A-Za-z0-9_-]/', '', sanitize_text_field( wp_unslash( $_POST['video_id'] ?? '' ) ) ); // phpcs:ignore WordPress.Security.NonceVerification
+		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', $vid ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
+		if ( ! $row ) {
+			self::result( false, 'Video tidak ditemukan', [ $vid ] );
+		}
+		try {
+			$r = Transcripts::ensure( $row, true );
+			if ( '' === $r['text'] ) {
+				self::result( false, 'Supadata belum dikonfigurasi', [ 'Isi Supadata API key di tab Transkrip.' ] );
+			}
+			self::result( true, 'Transkrip disimpan', [ Quality_Gate::word_count( $r['text'] ) . ' kata, bahasa ' . ( $r['lang'] ?: '-' ) ] );
+		} catch ( \Throwable $e ) {
+			self::result( false, 'Transkrip gagal', [ $e->getMessage() ] );
+		}
+	}
+
+	/** Mengembalikan nilai secret tersimpan (hanya admin) agar tombol "Lihat" bisa menampilkannya. */
+	public static function handle_reveal_secret(): void {
+		self::guard();
+		$key = sanitize_key( wp_unslash( $_POST['key'] ?? '' ) ); // phpcs:ignore WordPress.Security.NonceVerification
+		if ( ! in_array( $key, Settings::secret_keys(), true ) ) {
+			wp_send_json_error( [ 'message' => 'Key tidak dikenal.' ], 400 );
+		}
+		wp_send_json_success( [ 'value' => (string) Settings::get( $key, '' ) ] );
+	}
+
+	/** Diagnosa Polylang: bahasa yang ada, pencocokan kode bahasa, dan kondisi post terakhir. */
+	public static function handle_test_polylang(): void {
+		global $wpdb;
+		self::guard();
+		self::apply_form();
+
+		if ( ! Polylang_Bridge::active() ) {
+			self::result( true, 'Polylang tidak terdeteksi', [ 'Tanpa Polylang, kedua artikel dibuat sebagai post biasa dan dihubungkan lewat hreflang manual.' ] );
+		}
+
+		$langs = Polylang_Bridge::languages();
+		$lines = [ 'Bahasa di Polylang: ' . ( $langs ? implode( ', ', array_map( fn( $l ) => $l['slug'] . ' (' . ( $l['locale'] ?: '?' ) . ')', $langs ) ) : 'tidak ada' ) ];
+		$ok    = true;
+
+		foreach ( Languages::targets() as $iso ) {
+			$code    = Languages::configured_code( $iso );
+			$slug    = Polylang_Bridge::resolve_in( $langs, $code, $iso );
+			$ok      = $ok && null !== $slug;
+			$lines[] = "Artikel {$iso}: kode '{$code}' => " . ( $slug ? "bahasa Polylang '{$slug}'" : 'TIDAK DITEMUKAN (tambahkan bahasanya di Polylang atau ubah pengaturan)' );
+		}
+		$lines[] = 'Terjemahan media: ' . ( Polylang_Bridge::media_translated() ? 'aktif (thumbnail diunduh per bahasa)' : 'nonaktif (satu thumbnail dipakai bersama)' );
+
+		$rows = (array) $wpdb->get_results( 'SELECT * FROM ' . Db::table( 'videos' ) . ' WHERE posts_json IS NOT NULL OR post_id_id > 0 ORDER BY id DESC LIMIT 20', ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
+		$shown = 0;
+		foreach ( $rows as $r ) {
+			$posts = Languages::posts_map( $r );
+			if ( count( $posts ) < 2 || $shown >= 5 ) {
+				continue;
+			}
+			++$shown;
+			$detail  = [];
+			$good    = true;
+			foreach ( $posts as $lang => $pid ) {
+				$pl       = function_exists( 'pll_get_post_language' ) ? ( pll_get_post_language( (int) $pid, 'slug' ) ?: 'KOSONG' ) : '?';
+				$detail[] = "#{$pid}={$pl}";
+				$good     = $good && 'KOSONG' !== $pl;
+			}
+			$first  = (int) reset( $posts );
+			$tr     = function_exists( 'pll_get_post_translations' ) ? array_map( 'intval', (array) pll_get_post_translations( $first ) ) : [];
+			$linked = ! array_diff( array_map( 'intval', $posts ), $tr );
+			$ok     = $ok && $good && $linked;
+			$lines[] = "Video {$r['video_id']}: " . implode( ', ', $detail ) . ', terhubung: ' . ( $linked ? 'ya' : 'TIDAK' ) . ( ( $good && $linked ) ? '' : ' <= bermasalah, gunakan "Perbaiki bahasa artikel"' );
+		}
+
+		self::result( $ok, $ok ? 'Polylang siap' : 'Polylang bermasalah', $lines );
+	}
+
+	/** Perbaiki bahasa dan hubungan terjemahan untuk satu video, atau semua video yang punya artikel ID + EN. */
+	public static function handle_repair_polylang(): void {
+		global $wpdb;
+		self::guard();
+		self::apply_form();
+
+		if ( ! Polylang_Bridge::active() ) {
+			self::result( false, 'Polylang tidak terdeteksi', [ 'Tidak ada yang perlu diperbaiki.' ] );
+		}
+
+		$vid  = preg_replace( '/[^A-Za-z0-9_-]/', '', sanitize_text_field( wp_unslash( $_POST['video_id'] ?? '' ) ) ); // phpcs:ignore WordPress.Security.NonceVerification
+		$sql  = 'SELECT * FROM ' . Db::table( 'videos' ) . ' WHERE ( posts_json IS NOT NULL OR post_id_id > 0 )';
+		$rows = '' !== $vid
+			? $wpdb->get_results( $wpdb->prepare( $sql . ' AND video_id = %s', $vid ), ARRAY_A ) // phpcs:ignore WordPress.DB.PreparedSQL
+			: $wpdb->get_results( $sql . ' ORDER BY id DESC LIMIT 200', ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
+
+		$rows = array_values( array_filter( (array) $rows, fn( $r ) => count( Languages::posts_map( $r ) ) >= 1 ) );
+		if ( ! $rows ) {
+			self::result( false, 'Tidak ada video yang punya artikel', [] );
+		}
+
+		$lines = [];
+		$ok    = true;
+		foreach ( $rows as $r ) {
+			try {
+				$lines[] = 'Video ' . $r['video_id'] . ':';
+				foreach ( Polylang_Bridge::repair( Languages::posts_map( $r ) ) as $l ) {
+					$lines[] = '  ' . $l;
+					$ok      = $ok && false === strpos( $l, 'GAGAL' );
+				}
+			} catch ( \Throwable $e ) {
+				$ok      = false;
+				$lines[] = '  ' . $e->getMessage();
+				break;
+			}
+		}
+		Logger::info( 'polylang_repair', 'Perbaikan bahasa artikel dijalankan (' . count( $rows ) . ' video).' );
+		self::result( $ok, $ok ? 'Bahasa artikel diperbaiki' : 'Perbaikan selesai dengan masalah', $lines );
+	}
+
+	/* ---------- Job ---------- */
+
+	/** Video yang boleh diproses langsung dari daftar (belum punya artikel). */
+	const PROCESSABLE = [ 'pending', 'failed', 'needs_transcript', 'dryrun', 'duplicate', 'skipped' ];
+
+	/** @return array{0:string,1:string,2:string[]} [video_id, mode, langs]; mode: ai|plain|complete|'' */
+	private static function target(): array {
+		$vid   = preg_replace( '/[^A-Za-z0-9_-]/', '', sanitize_text_field( wp_unslash( $_POST['video_id'] ?? '' ) ) ); // phpcs:ignore WordPress.Security.NonceVerification
+		$mode  = sanitize_key( wp_unslash( $_POST['mode'] ?? '' ) ); // phpcs:ignore WordPress.Security.NonceVerification
+		$langs = Languages::parse( sanitize_text_field( wp_unslash( $_POST['langs'] ?? '' ) ) ); // phpcs:ignore WordPress.Security.NonceVerification
+		return [ (string) $vid, in_array( $mode, [ 'ai', 'plain', 'complete' ], true ) ? $mode : '', $langs ];
+	}
+
+	/** Siapkan satu video untuk diproses ulang. Mengembalikan pesan error atau '' jika siap. */
+	private static function prepare_video( string $vid ): string {
+		global $wpdb;
+		$status = $wpdb->get_var( $wpdb->prepare( 'SELECT status FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', $vid ) ); // phpcs:ignore WordPress.DB.PreparedSQL
+		if ( null === $status ) {
+			return 'Video tidak ditemukan.';
+		}
+		if ( ! in_array( $status, self::PROCESSABLE, true ) ) {
+			return 'Video ini sudah punya artikel; edit artikelnya langsung, tarik ke draft, atau lengkapi bahasa yang belum ada.';
+		}
+		$wpdb->update( Db::table( 'videos' ), [ 'status' => 'pending', 'attempts' => 0, 'error' => null, 'updated_at' => Db::now() ], [ 'video_id' => $vid ] );
+		return '';
+	}
+
+	/** Validasi permintaan "lengkapi bahasa". Mengembalikan pesan error atau ''. */
+	private static function check_complete( string $vid, array $langs ): string {
+		global $wpdb;
+		if ( '' === $vid ) {
+			return ''; // Semua video.
+		}
+		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', $vid ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
+		if ( ! $row ) {
+			return 'Video tidak ditemukan.';
+		}
+		$posts = Languages::posts_map( $row );
+		if ( ! $posts ) {
+			return 'Video ini belum punya artikel sumber. Buat artikelnya dulu.';
+		}
+		if ( ! Languages::missing( $langs ?: Languages::targets(), $posts ) ) {
+			return 'Semua bahasa target sudah ada untuk video ini.';
+		}
+		return '';
+	}
+
+	public static function handle_run_start(): void {
+		self::guard();
+		$p = Progress::get();
+		if ( $p['running'] ) {
+			wp_send_json_success( [ 'started' => false, 'message' => 'Job sedang berjalan.' ] );
+		}
+
+		[ $vid, $mode, $langs ] = self::target();
+		$dry                    = ! empty( $_POST['dry'] ); // phpcs:ignore WordPress.Security.NonceVerification
+
+		if ( 'complete' === $mode ) {
+			$err = self::check_complete( $vid, $langs );
+			if ( '' !== $err ) {
+				wp_send_json_success( [ 'started' => false, 'message' => $err ] );
+			}
+			Progress::queue( false );
+			Scheduler::run_complete_async( $vid, $langs );
+			wp_send_json_success( [ 'started' => true ] );
+		}
+
+		if ( '' !== $vid ) {
+			$err = self::prepare_video( $vid );
+			if ( '' !== $err ) {
+				wp_send_json_success( [ 'started' => false, 'message' => $err ] );
+			}
+		}
+
+		Progress::queue( $dry );
+		Scheduler::run_async( $dry, $vid, $mode );
+		wp_send_json_success( [ 'started' => true ] );
+	}
+
+	/** Jalankan langsung di request ini (fallback jika WP-Cron tidak mengambil job). */
+	public static function handle_run_sync(): void {
+		self::guard();
+		ignore_user_abort( true );
+		@set_time_limit( 0 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+
+		[ $vid, $mode, $langs ] = self::target();
+
+		if ( 'complete' === $mode ) {
+			$err = self::check_complete( $vid, $langs );
+			if ( '' !== $err ) {
+				wp_send_json_success( [ 'stats' => [], 'message' => $err ] );
+			}
+			wp_send_json_success( [ 'stats' => ( new Pipeline() )->run_complete( $vid, $langs ) ] );
+		}
+
+		if ( '' !== $vid ) {
+			$err = self::prepare_video( $vid );
+			if ( '' !== $err ) {
+				wp_send_json_success( [ 'stats' => [], 'message' => $err ] );
+			}
+		}
+		$stats = ( new Pipeline() )->run( ! empty( $_POST['dry'] ), $vid, Scheduler::mode_to_ai( $mode ) ); // phpcs:ignore WordPress.Security.NonceVerification
+		wp_send_json_success( [ 'stats' => $stats ] );
+	}
+
+	public static function handle_progress(): void {
+		global $wpdb;
+		self::guard();
+
+		$p    = Progress::get();
+		$logs = (array) $wpdb->get_results(
+			$wpdb->prepare( 'SELECT level, event, video_id, message, created_at FROM ' . Db::table( 'logs' ) . ' WHERE id > %d ORDER BY id DESC LIMIT 20', (int) $p['log_from'] ), // phpcs:ignore WordPress.DB.PreparedSQL
+			ARRAY_A
+		);
+		$next = Scheduler::next_run();
+		$last = (int) get_option( 'shortsmith_last_run', 0 );
+
+		wp_send_json_success(
+			[
+				'running'   => (bool) $p['running'],
+				'queued'    => ( $p['queued'] && time() - (int) $p['queued'] < 600 ) ? max( 1, time() - (int) $p['queued'] ) : 0,
+				'dry'       => (bool) $p['dry'],
+				'message'   => (string) $p['message'],
+				'processed' => (int) $p['processed'],
+				'total'     => (int) $p['total'],
+				'finished'  => (int) $p['finished'],
+				'ok'        => (bool) $p['ok'],
+				'stats'     => (object) $p['stats'],
+				'logs'      => $logs,
+				'next_run'  => $next ? wp_date( 'D, d M Y H:i', $next ) : '-',
+				'last_run'  => $last ? wp_date( 'D, d M Y H:i', $last ) : '-',
+			]
+		);
+	}
+}
