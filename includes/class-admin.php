@@ -338,7 +338,7 @@ class Admin {
 		echo '</nav>';
 
 		echo '<div class="ss-tablewrap"><table class="ss-table ss-table--videos"><colgroup><col class="c-video"><col class="c-status"><col class="c-trans"><col class="c-posts"><col class="c-ai"><col class="c-act"></colgroup>';
-		echo '<thead><tr><th>Video</th><th>Status</th><th>Transkrip</th><th>Artikel</th><th>AI dan biaya</th><th>Aksi</th></tr></thead><tbody>';
+		echo '<thead><tr><th>Video</th><th>Status</th><th>Transkrip</th><th>Artikel</th><th>AI dan token</th><th>Aksi</th></tr></thead><tbody>';
 		if ( ! $rows ) {
 			echo '<tr><td colspan="6" class="ss-empty"><strong>Belum ada video di kelompok ini.</strong><br>Isi Channel ID dan API key di Pengaturan, lalu klik "Proses sekarang" di atas.</td></tr>';
 		}
@@ -409,10 +409,10 @@ class Admin {
 		echo $posts ? '' : '<span class="ss-muted">-</span>';
 		echo '</div></td>';
 
-		// AI dan biaya.
-		echo '<td data-label="AI dan biaya">';
+		// AI dan token.
+		echo '<td data-label="AI dan token">';
 		if ( '' !== (string) $r['model'] ) {
-			echo '<div>' . esc_html( $r['model'] ) . '</div><div class="ss-sub">' . (int) $r['tokens_in'] . ' / ' . (int) $r['tokens_out'] . ' token</div><div class="ss-sub">$' . esc_html( (string) $r['cost_estimate'] ) . '</div>';
+			echo '<div>' . esc_html( $r['model'] ) . '</div><div class="ss-sub">' . (int) $r['tokens_in'] . ' / ' . (int) $r['tokens_out'] . ' token</div>';
 		} else {
 			echo '<span class="ss-muted">-</span>';
 		}
@@ -514,6 +514,13 @@ class Admin {
 			case 'textarea':
 				echo '<textarea rows="4" id="' . esc_attr( $id ) . '" name="' . esc_attr( $name ) . '">' . esc_textarea( (string) $val ) . '</textarea>';
 				break;
+			case 'model':
+				// Input teks biasa (bisa diketik manual) + saran dari GET /models lewat tombol.
+				echo '<div class="ss-model"><input type="text" list="' . esc_attr( $id ) . '_list" id="' . esc_attr( $id ) . '" name="' . esc_attr( $name ) . '" value="' . esc_attr( (string) $val ) . '" autocomplete="off">';
+				echo '<datalist id="' . esc_attr( $id ) . '_list"></datalist>';
+				echo '<button type="button" class="button" data-ss-models="' . esc_attr( $id ) . '">Ambil daftar model</button>';
+				echo '<span class="ss-help" role="status" aria-live="polite"></span></div>';
+				break;
 			case 'number':
 				echo '<input type="number" step="' . ( ! empty( $f['float'] ) ? '0.01' : '1' ) . '" min="' . esc_attr( (string) $f['min'] ) . '" max="' . esc_attr( (string) $f['max'] ) . '" id="' . esc_attr( $id ) . '" name="' . esc_attr( $name ) . '" value="' . esc_attr( (string) $val ) . '">';
 				break;
@@ -587,7 +594,7 @@ class Admin {
 					'Uji AI',
 					'Memakai provider dan key yang sedang ada di form, tanpa perlu menyimpan dulu.',
 					'<div class="ss-test__row"><button type="button" class="button button-primary" data-ss-test="test_ai" data-mode="ping">Tes koneksi AI</button> <span class="ss-help">Cepat dan murah: hanya teks pendek.</span></div>'
-					. '<div class="ss-test__row" data-showif="provider=gemini"><input type="text" name="test_video_id" aria-label="ID video" placeholder="ID video (kosong = video terbaru)" data-ss-video> <button type="button" class="button" data-ss-test="test_ai" data-mode="video">Tes dengan video</button> <span class="ss-help">Memanggil AI sungguhan dan memakai token, tapi tidak menyimpan apa pun.</span></div>'
+					. '<div class="ss-test__row"><input type="text" name="test_video_id" aria-label="ID video" placeholder="ID video (kosong = video terbaru)" data-ss-video> <button type="button" class="button" data-ss-test="test_ai" data-mode="video">Tes dengan video</button> <span class="ss-help">Mengambil transkrip Supadata lalu memanggil AI sungguhan (memakai kredit dan token), tanpa menyimpan apa pun.</span></div>'
 				);
 			}
 			if ( 'notify' === $sec ) {

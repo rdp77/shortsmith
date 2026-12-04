@@ -11,7 +11,7 @@ class Ajax {
 	const NONCE = 'shortsmith_ajax';
 
 	public static function boot(): void {
-		foreach ( [ 'test_ai', 'test_youtube', 'test_supadata', 'test_mail', 'run_start', 'run_sync', 'progress', 'reveal_secret', 'fetch_transcript', 'test_polylang', 'repair_polylang' ] as $a ) {
+		foreach ( [ 'test_ai', 'test_youtube', 'test_supadata', 'test_mail', 'run_start', 'run_sync', 'progress', 'reveal_secret', 'fetch_transcript', 'test_polylang', 'repair_polylang', 'list_models' ] as $a ) {
 			add_action( 'wp_ajax_shortsmith_' . $a, [ self::class, 'handle_' . $a ] );
 		}
 	}
@@ -42,12 +42,12 @@ class Ajax {
 
 		$mode     = sanitize_key( wp_unslash( $_POST['mode'] ?? 'ping' ) ); // phpcs:ignore WordPress.Security.NonceVerification
 		$provider = Provider_Factory::make();
-		$label    = 'openai' === Settings::get( 'provider' ) ? 'OpenAI-compatible' : 'Gemini';
+		$label    = 'openai' === Settings::get( 'provider' ) ? 'OpenAI-compatible' : 'Gemini (OpenAI-compatible)';
 		$t0       = microtime( true );
 
 		try {
 			if ( 'video' === $mode ) {
-				self::test_video( $provider, $label );
+				self::test_video( $provider );
 				return;
 			}
 
@@ -69,12 +69,8 @@ class Ajax {
 		}
 	}
 
-	private static function test_video( Provider $provider, string $label ): void {
+	private static function test_video( Provider $provider ): void {
 		global $wpdb;
-
-		if ( $provider->needs_transcript() ) {
-			self::result( false, 'Tes video tidak tersedia', [ "{$label} hanya menerima teks (butuh transkrip). Gunakan \"Tes koneksi AI\" atau \"Tes Supadata\"." ] );
-		}
 
 		$vid   = sanitize_text_field( wp_unslash( $_POST['video_id'] ?? '' ) ); // phpcs:ignore WordPress.Security.NonceVerification
 		$title = '';
@@ -95,16 +91,19 @@ class Ajax {
 		}
 		$vid = preg_replace( '/[^A-Za-z0-9_-]/', '', $vid );
 
+		// Alur sama dengan pipeline: transkrip Supadata dulu, AI hanya merapikan.
+		$tr      = Supadata::fetch( $vid, (string) Settings::get( 'supadata_api_key' ), (string) Settings::get( 'supadata_mode' ), (string) Settings::get( 'supadata_lang' ) );
 		$langs   = Languages::targets();
 		$t0      = microtime( true );
-		$res     = $provider->generate( [ 'video_id' => $vid, 'title' => $title ], '', '', [ 'langs' => $langs ] );
+		$res     = $provider->generate( [ 'video_id' => $vid, 'title' => $title ], $tr['text'], '', [ 'langs' => $langs ] );
 		$elapsed = round( microtime( true ) - $t0, 1 );
 		$parsed  = Output_Parser::parse( $res['text'], $langs );
 
-		$min   = (int) Settings::get( 'min_words' );
+		$min   = Settings::min_words();
 		$gate  = [];
 		$lines = [
 			"Video: {$vid}",
+			"Transkrip: {$tr['words']} kata",
 			'Model: ' . $res['model'],
 			"Latensi: {$elapsed} detik",
 			'Token: ' . $res['usage']['in'] . ' masuk / ' . $res['usage']['out'] . ' keluar',
@@ -116,6 +115,17 @@ class Ajax {
 		$lines[] = $gate ? 'Quality gate: GAGAL (' . implode( '; ', $gate ) . ')' : 'Quality gate: lolos';
 
 		self::result( true, 'Tes video berhasil (tidak ada yang disimpan)', $lines, mb_substr( Quality_Gate::plain( reset( $parsed )['content_html'] ), 0, 1200 ) );
+	}
+
+	/** Daftar model dari GET {base}/models memakai nilai form (belum disimpan). */
+	public static function handle_list_models(): void {
+		self::guard();
+		self::apply_form();
+		try {
+			wp_send_json_success( [ 'models' => ( new Provider_Openai() )->models() ] );
+		} catch ( \Throwable $e ) {
+			wp_send_json_error( [ 'message' => $e->getMessage() ] );
+		}
 	}
 
 	public static function handle_test_youtube(): void {

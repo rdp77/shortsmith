@@ -5,7 +5,7 @@ Built by **rdp77** ([ravidwiputra.web.id](https://ravidwiputra.web.id)).
 A personal WordPress plugin that turns **your own YouTube Shorts** into two articles (Indonesian and English) with FAQ and schema, then publishes them automatically every week.
 
 - PHP 8.1+, WordPress 6.0+
-- No OAuth: static API keys only (YouTube Data API, Gemini, or an OpenAI-compatible endpoint)
+- No OAuth: static API keys only (YouTube Data API, Supadata, and an OpenAI-compatible endpoint such as Gemini or OpenAI)
 
 > The admin UI is in Indonesian. Button and menu labels below are quoted exactly as they appear, with an English translation in parentheses.
 
@@ -13,7 +13,7 @@ A personal WordPress plugin that turns **your own YouTube Shorts** into two arti
 
 1. Copy the `shortsmith` folder to `wp-content/plugins/` and activate it. Database migrations run automatically on activation.
 2. Open **Shortsmith > Pengaturan** (Settings) and fill in the Channel ID, YouTube API key, and the AI provider API key.
-3. Click **Tes YouTube** (Test YouTube) and **Tes koneksi AI** (Test AI connection) in their tabs. Tests use the values currently in the form, so you can try them before saving. The AI tab also has **Tes dengan video** (Test with video, Gemini), which generates an article from one video without saving anything.
+3. Click **Tes YouTube** (Test YouTube) and **Tes koneksi AI** (Test AI connection) in their tabs. Tests use the values currently in the form, so you can try them before saving. The AI tab also has **Tes dengan video** (Test with video), which fetches the Supadata transcript for one video and generates an article from it without saving anything. **Ambil daftar model** (Fetch model list) next to the model field loads model IDs from the provider's `GET /models`; you can still type a model name manually.
 4. Fill in SMTP and the recipient email in the Notifikasi (Notifications) tab, then click **Kirim email tes** (Send test email).
 5. Open **Shortsmith > Video**, click **Dry-run sekarang** (Dry-run now), and review the output on 5-10 Shorts before enabling auto-publish (or set the publish mode to "draft" first).
 6. To process today without waiting for the weekly schedule, click **Proses sekarang** (Process now) on the Job card (progress and logs show live). If WP-Cron does not pick up the job, use **Jalankan langsung di halaman ini** (Run directly on this page).
@@ -41,7 +41,7 @@ Set the **heartbeat URL** to an external monitor (e.g. an UptimeRobot heartbeat)
 - `auto` mode uses YouTube captions and falls back to Supadata AI transcription when none exist; `native` uses captions only (1 credit); `generate` always uses AI (2 credits per minute).
 - **Aktifkan AI** (Enable AI, AI tab): when disabled, the transcript becomes a single article in the video's language, with no FAQ and no translation.
 - On the **Video** page, each video can be processed directly: "Buat artikel (AI)" (Create article, AI), "Buat artikel tanpa AI" (Create article without AI), or "Dry-run".
-- **Minimum length standard** (default 200 words): the AI is asked to reach it, with one automatic rewrite if it falls short. Output that is still too short is saved as a draft.
+- **Minimum length standard** (default 600 words, never below 300 for SEO): the AI is asked to reach it, with one automatic rewrite if it falls short. Output that is still too short is saved as a draft.
 
 ## Multiple languages and filling in missing ones
 
@@ -117,10 +117,12 @@ Any unexpected error marks the video `failed` and sends an email; it is retried 
 
 ## AI providers
 
-| Provider | Input | Notes |
+All providers use the OpenAI-compatible `/chat/completions` API. The AI only rewrites the Supadata transcript into a human-sounding article (humanizer rules based on [blader/humanizer](https://github.com/blader/humanizer), voice rules based on [article-writing-skills](https://github.com/IrtezaAsadRizvi/article-writing-skills)). It never reads the video itself.
+
+| Provider | Base URL | Notes |
 |---|---|---|
-| Gemini | Video URL + transcript | YouTube video input is in preview, public videos only |
-| OpenAI-compatible | Text (transcript) | Transcript comes from Supadata automatically; paste manually as a fallback |
+| Gemini (OpenAI-compatible) | `https://generativelanguage.googleapis.com/v1beta/openai` (fixed) | Uses the Gemini API key |
+| OpenAI-compatible | Your own base URL | OpenAI, OpenRouter, Groq, local servers, etc. |
 
 ## Database migrations
 

@@ -10,6 +10,9 @@ defined( 'ABSPATH' ) || exit;
 class Settings {
 	const OPTION = 'shortsmith_settings';
 
+	/** Batas bawah panjang artikel agar layak SEO (berlaku juga untuk nilai lama yang tersimpan). */
+	const SEO_MIN_WORDS = 300;
+
 	private static ?array $cache = null;
 
 	public static function sections(): array {
@@ -38,16 +41,13 @@ class Settings {
 
 			// AI.
 			'ai_enabled'          => [ 'section' => 'ai', 'type' => 'bool', 'default' => 1, 'label' => 'Aktifkan AI', 'help' => 'Matikan untuk menerbitkan transkrip langsung tanpa AI: satu artikel dalam bahasa video, tanpa FAQ, tanpa terjemahan. Setiap video juga bisa diproses dengan atau tanpa AI dari halaman Video.' ],
-			'provider'            => [ 'section' => 'ai', 'type' => 'select', 'default' => 'gemini', 'label' => 'Provider AI', 'options' => [ 'gemini' => 'Gemini (membaca URL video langsung)', 'openai' => 'OpenAI-compatible (butuh transkrip)' ] ],
+			'provider'            => [ 'section' => 'ai', 'type' => 'select', 'default' => 'gemini', 'label' => 'Provider AI (OpenAI-compatible)', 'options' => [ 'gemini' => 'Gemini (endpoint OpenAI-compatible)', 'openai' => 'OpenAI-compatible lain (base URL sendiri)' ], 'help' => 'Semua provider memakai format /chat/completions. AI hanya merapikan transkrip Supadata menjadi artikel yang terdengar manusia.' ],
 			'gemini_api_key'      => [ 'section' => 'ai', 'type' => 'secret', 'default' => '', 'label' => 'Gemini API key' ],
-			'gemini_model'        => [ 'section' => 'ai', 'type' => 'text', 'default' => 'gemini-flash-latest', 'label' => 'Model Gemini', 'help' => 'Harus mendukung input video. Ubah jika model dihentikan.' ],
-			'gemini_attach_video' => [ 'section' => 'ai', 'type' => 'bool', 'default' => 1, 'label' => 'Lampirkan video ke Gemini (selain transkrip)', 'help' => 'Transkrip tetap sumber utama. Video membantu bila ada kode atau teks di layar. Matikan untuk menghemat token.' ],
+			'gemini_model'        => [ 'section' => 'ai', 'type' => 'model', 'default' => 'gemini-flash-latest', 'label' => 'Model Gemini', 'help' => 'Klik "Ambil daftar model" untuk memilih dari API, atau ketik nama model manual.' ],
 			'openai_base_url'     => [ 'section' => 'ai', 'type' => 'url', 'default' => 'https://api.openai.com/v1', 'label' => 'OpenAI-compatible: base URL' ],
 			'openai_api_key'      => [ 'section' => 'ai', 'type' => 'secret', 'default' => '', 'label' => 'OpenAI-compatible: API key' ],
-			'openai_model'        => [ 'section' => 'ai', 'type' => 'text', 'default' => 'gpt-4o-mini', 'label' => 'OpenAI-compatible: model' ],
-			'price_in'            => [ 'section' => 'ai', 'type' => 'number', 'float' => true, 'default' => 0, 'min' => 0, 'max' => 1000, 'label' => 'Harga input (USD per 1 juta token)', 'help' => 'Opsional, untuk estimasi biaya di log.' ],
-			'price_out'           => [ 'section' => 'ai', 'type' => 'number', 'float' => true, 'default' => 0, 'min' => 0, 'max' => 1000, 'label' => 'Harga output (USD per 1 juta token)' ],
-			'min_words'           => [ 'section' => 'ai', 'type' => 'number', 'default' => 200, 'min' => 50, 'max' => 2000, 'label' => 'Standar panjang minimum (kata per artikel)', 'help' => 'AI diminta menulis ulang transkrip sampai mencapai batas ini (1 percobaan ulang otomatis bila kurang). Artikel yang tetap di bawah batas dibuat sebagai draft.' ],
+			'openai_model'        => [ 'section' => 'ai', 'type' => 'model', 'default' => 'gpt-4o-mini', 'label' => 'OpenAI-compatible: model', 'help' => 'Klik "Ambil daftar model" untuk memilih dari API, atau ketik nama model manual.' ],
+			'min_words'           => [ 'section' => 'ai', 'type' => 'number', 'default' => 600, 'min' => self::SEO_MIN_WORDS, 'max' => 3000, 'label' => 'Standar panjang minimum (kata per artikel)', 'help' => 'Minimal 300 kata agar layak SEO. AI diminta menulis sampai batas ini (1 percobaan ulang otomatis bila kurang). Artikel yang tetap di bawah batas dibuat sebagai draft.' ],
 			'glossary'            => [ 'section' => 'ai', 'type' => 'textarea', 'default' => '', 'label' => 'Glosarium istilah', 'help' => 'Satu istilah per baris, mis. "Laravel", "Cloudflare Turnstile". Membantu AI menulis nama produk dengan benar.' ],
 			'prompt_style'        => [ 'section' => 'ai', 'type' => 'textarea', 'default' => '', 'label' => 'Gaya penulisan tambahan', 'help' => 'Ditambahkan ke prompt, mis. "gunakan sapaan kamu, nada santai".' ],
 
@@ -90,12 +90,9 @@ class Settings {
 			'provider'        => 'ai_enabled=1',
 			'gemini_api_key'  => 'ai_enabled=1&provider=gemini',
 			'gemini_model'    => 'ai_enabled=1&provider=gemini',
-			'gemini_attach_video' => 'ai_enabled=1&provider=gemini',
 			'openai_base_url' => 'ai_enabled=1&provider=openai',
 			'openai_api_key'  => 'ai_enabled=1&provider=openai',
 			'openai_model'    => 'ai_enabled=1&provider=openai',
-			'price_in'        => 'ai_enabled=1',
-			'price_out'       => 'ai_enabled=1',
 			'glossary'        => 'ai_enabled=1',
 			'prompt_style'    => 'ai_enabled=1',
 		];
@@ -148,6 +145,10 @@ class Settings {
 	/** Pakai nilai dari form untuk request ini saja (tes koneksi tanpa menyimpan). */
 	public static function override( array $clean ): void {
 		self::$cache = array_merge( self::defaults(), $clean );
+	}
+
+	public static function min_words(): int {
+		return max( self::SEO_MIN_WORDS, (int) self::get( 'min_words', 600 ) );
 	}
 
 	/** Email penerima notifikasi, jatuh ke email admin. */

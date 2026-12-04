@@ -174,23 +174,18 @@ class Pipeline {
 				Logger::warning( 'transcript_failed', 'Transkrip gagal diambil: ' . $transcript_e, $vid );
 			}
 
-			$provider    = $ai ? Provider_Factory::make() : null;
-			$supadata_on = '' !== (string) $s['supadata_api_key'];
-			// Transkrip wajib bila Supadata dikonfigurasi, atau bila mode/provider memang butuh teks.
-			$need_text = $supadata_on || ! $ai || $provider->needs_transcript();
+			$provider = $ai ? Provider_Factory::make() : null;
 
-			if ( $need_text && '' === $transcript['text'] ) {
+			// Transkrip selalu wajib: AI hanya merapikan (humanizer), tidak pernah membaca video.
+			if ( '' === $transcript['text'] ) {
 				$this->update( $id, [ 'status' => 'needs_transcript', 'attempts' => (int) $row['attempts'] ] );
 				$why = '' !== $transcript_e ? $transcript_e : 'Supadata API key belum diisi.';
 				Notifier::notice( 'needs_transcript', "Transkrip dibutuhkan sebelum artikel dibuat, tapi belum tersedia ({$why}). Perbaiki pengaturan Supadata atau tempel transkrip manual di halaman Video, lalu proses lagi.", [ 'title' => $row['title'] ], $vid );
 				return 'needs_transcript';
 			}
-			if ( '' === $transcript['text'] ) {
-				Logger::warning( 'no_transcript_source', 'Supadata belum dikonfigurasi: AI membaca video langsung tanpa transkrip.', $vid );
-			}
 
 			// 2. Susun artikel.
-			$min = (int) $s['min_words'];
+			$min = Settings::min_words();
 			Progress::merge( [ 'message' => ( $ai ? '[2/3] AI menulis artikel dari transkrip: ' : '[2/3] Menyusun artikel dari transkrip (tanpa AI): ' ) . $label ] );
 			if ( $ai ) {
 				$langs = Languages::targets();
@@ -198,7 +193,6 @@ class Pipeline {
 				if ( $rewrote ) {
 					Logger::info( 'rewrite_pass', 'Draf pertama belum memenuhi standar panjang/struktur, ditulis ulang otomatis.', $vid );
 				}
-				$cost = ( $usage['in'] / 1e6 ) * (float) $s['price_in'] + ( $usage['out'] / 1e6 ) * (float) $s['price_out'];
 				$this->update(
 					$id,
 					[
@@ -207,7 +201,6 @@ class Pipeline {
 						'prompt_version' => Prompt::VERSION,
 						'tokens_in'      => $usage['in'],
 						'tokens_out'     => $usage['out'],
-						'cost_estimate'  => round( $cost, 6 ),
 					]
 				);
 			} else {
@@ -375,7 +368,6 @@ class Pipeline {
 	private function complete_one( array $row, array $targets ): string {
 		$vid   = (string) $row['video_id'];
 		$id    = (int) $row['id'];
-		$s     = Settings::all();
 		$posts = Languages::posts_map( $row );
 
 		$missing = Languages::missing( $targets, $posts );
@@ -399,7 +391,7 @@ class Pipeline {
 				throw new \RuntimeException( 'Artikel sumber tidak ditemukan.' );
 			}
 
-			$min = (int) $s['min_words'];
+			$min = Settings::min_words();
 			[ $articles, $usage, $model ] = $this->generate( $provider, $row, $transcript, $min, $missing, $source );
 
 			$soft = [];
@@ -412,13 +404,11 @@ class Pipeline {
 				Publisher::stamp_model( (int) $pid, $model );
 			}
 
-			$cost = ( $usage['in'] / 1e6 ) * (float) $s['price_in'] + ( $usage['out'] / 1e6 ) * (float) $s['price_out'];
 			$this->update(
 				$id,
 				[
 					'tokens_in'     => (int) $row['tokens_in'] + $usage['in'],
 					'tokens_out'    => (int) $row['tokens_out'] + $usage['out'],
-					'cost_estimate' => round( (float) $row['cost_estimate'] + $cost, 6 ),
 					'model'         => substr( $model, 0, 100 ),
 					'error'         => ( $soft || $res['warnings'] ) ? mb_substr( implode( '; ', array_merge( $soft, $res['warnings'] ) ), 0, 900 ) : null,
 				] + Languages::db_columns( $res['posts'] )

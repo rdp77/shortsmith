@@ -3,10 +3,41 @@ namespace Shortsmith;
 
 defined( 'ABSPATH' ) || exit;
 
-/** Endpoint kompatibel OpenAI (/chat/completions). Hanya menerima teks, jadi butuh transkrip. */
+/**
+ * Endpoint kompatibel OpenAI (/chat/completions, /models). Gemini dipakai lewat endpoint OpenAI-compatible-nya.
+ * Hanya menerima teks: sumber isi selalu transkrip Supadata.
+ */
 class Provider_Openai implements Provider {
-	public function needs_transcript(): bool {
-		return true;
+	const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/openai';
+
+	/** @return array{base:string,key:string,model:string} Konfigurasi provider aktif. */
+	public static function config(): array {
+		if ( 'openai' === Settings::get( 'provider' ) ) {
+			return [
+				'base'  => rtrim( (string) Settings::get( 'openai_base_url' ), '/' ),
+				'key'   => (string) Settings::get( 'openai_api_key' ),
+				'model' => (string) Settings::get( 'openai_model' ),
+			];
+		}
+		return [ 'base' => self::GEMINI_BASE, 'key' => (string) Settings::get( 'gemini_api_key' ), 'model' => (string) Settings::get( 'gemini_model' ) ];
+	}
+
+	/** @return string[] ID model dari GET /models, terurut. */
+	public function models(): array {
+		$c = self::config();
+		if ( '' === $c['key'] || '' === $c['base'] ) {
+			throw new \RuntimeException( 'Base URL atau API key belum diisi.' );
+		}
+		$res = Http::json( 'GET', $c['base'] . '/models', [ 'Authorization' => 'Bearer ' . $c['key'] ], null, 30, 1, [ $c['key'] ] );
+		$ids = [];
+		foreach ( (array) ( $res['data'] ?? [] ) as $m ) {
+			$id = preg_replace( '#^models/#', '', (string) ( $m['id'] ?? '' ) );
+			if ( '' !== $id ) {
+				$ids[] = $id;
+			}
+		}
+		sort( $ids );
+		return array_values( array_unique( $ids ) );
 	}
 
 	public function ping(): array {
@@ -47,14 +78,12 @@ class Provider_Openai implements Provider {
 
 	/** @return array{text:string,usage:array{in:int,out:int},model:string} */
 	private function request( array $body, int $timeout, int $attempts ): array {
-		$key   = (string) Settings::get( 'openai_api_key' );
-		$base  = rtrim( (string) Settings::get( 'openai_base_url' ), '/' );
-		$model = (string) Settings::get( 'openai_model' );
+		[ 'base' => $base, 'key' => $key, 'model' => $model ] = self::config();
 		if ( '' === $key || '' === $base ) {
-			throw new \RuntimeException( 'Base URL atau API key OpenAI-compatible belum diisi.' );
+			throw new \RuntimeException( 'Base URL atau API key belum diisi.' );
 		}
 		if ( '' === $model ) {
-			throw new \RuntimeException( 'Nama model OpenAI-compatible belum diisi.' );
+			throw new \RuntimeException( 'Nama model belum diisi.' );
 		}
 
 		$res = Http::json(

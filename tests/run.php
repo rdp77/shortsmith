@@ -207,7 +207,10 @@ t( 'prompt: mode melengkapi bahasa', str_contains( Prompt::system( [ 'en' ], tru
 t( 'prompt: mode normal tidak menyebut artikel sumber', str_contains( Prompt::system( [ 'en' ], false ), 'adaptasi alami' ), false );
 $usr = Prompt::user( [ 'video_id' => 'AAAAAAAAAAA', 'title' => 'T' ], 'isi transkrip', '', [ 'lang' => 'id', 'title' => 'Judul sumber', 'content_html' => '<h2>A</h2>', 'faq' => [ [ 'q' => 'Q?', 'a' => 'A.' ] ] ] );
 t( 'prompt: artikel sumber dan transkrip ada di user prompt', str_contains( $usr, '<source_article>' ) && str_contains( $usr, 'Judul sumber' ) && str_contains( $usr, '<transcript>' ), true );
-t( 'prompt: tanpa sumber memakai video', str_contains( Prompt::user( [ 'video_id' => 'AAAAAAAAAAA', 'title' => 'T' ], '' ), 'video yang dilampirkan' ), true );
+t( 'prompt: tidak pernah menyebut video terlampir', str_contains( Prompt::user( [ 'video_id' => 'AAAAAAAAAAA', 'title' => 'T' ], '' ), 'video yang dilampirkan' ), false );
+t( 'prompt: aturan humanizer ada', str_contains( $sys, 'humanizer' ) && str_contains( $sys, 'bukan X, tapi Y' ), true );
+t( 'prompt: minimum SEO dipaksa walau setting lama lebih kecil', str_contains( $sys, 'minimal 600 kata' ), true );
+t( 'settings: batas bawah SEO', Shortsmith\Settings::min_words() >= Shortsmith\Settings::SEO_MIN_WORDS, true );
 
 echo "\n{$pass} lulus, {$fail} gagal\n";
 exit( $fail > 0 ? 1 : 0 );

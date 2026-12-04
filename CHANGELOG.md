@@ -2,6 +2,24 @@
 
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
+## [0.6.0] - 2026-12-04
+
+### Added
+- **Ambil daftar model** di samping kolom model: memuat ID model dari `GET {base}/models` provider (memakai nilai form, tanpa menyimpan). Nama model tetap bisa diketik manual.
+- **Prompt 2.0 (humanizer).** AI hanya merapikan transkrip menjadi artikel yang terdengar ditulis manusia: suara orang pertama, kalimat aktif, detail spesifik dari transkrip, dan larangan pola tulisan AI (formula "bukan X, tapi Y", penutup dramatis, kata AI berlebihan, bahasa promosi, em dash, sisa chatbot). Aturan diadaptasi dari [blader/humanizer](https://github.com/blader/humanizer) dan [article-writing-skills](https://github.com/IrtezaAsadRizvi/article-writing-skills) (keduanya MIT).
+- **Panjang minimum SEO**: standar panjang tidak pernah di bawah 300 kata (default 600), termasuk untuk nilai lama yang tersimpan. Prompt meminta kata kunci utama di judul, meta description, pembuka, dan heading.
+
+### Changed
+- **Provider AI hanya OpenAI-compatible.** Pilihan "Gemini" kini memakai endpoint OpenAI-compatible Gemini (`https://generativelanguage.googleapis.com/v1beta/openai`), memakai Gemini API key dan model yang sudah tersimpan. Pilihan lain memakai base URL sendiri.
+- **Transkrip Supadata selalu wajib.** AI tidak pernah membaca video. Tanpa transkrip, video berstatus `needs_transcript`. **Tes dengan video** kini mengambil transkrip Supadata dulu dan tersedia untuk semua provider.
+- Tampilan admin memakai lebar penuh layar.
+- Kolom "AI dan biaya" di daftar video menjadi "AI dan token".
+- Versi plugin 0.5.0 menjadi 0.6.0, versi prompt 1.3 menjadi 2.0.
+
+### Removed
+- Pengaturan **Lampirkan video ke Gemini**, **Harga input**, dan **Harga output** (beserta estimasi biaya di log).
+- Provider Gemini native (`Provider_Gemini`).
+
 ## [0.5.0] - 2026-12-02
 
 ### Added

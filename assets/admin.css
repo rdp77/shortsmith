@@ -6,7 +6,7 @@
 	--ss-ok:#0a6b33;--ss-ok-soft:#e1f4e8;--ss-warn:#7a4d00;--ss-warn-soft:#fdf0cf;--ss-bad:#a02122;--ss-bad-soft:#fbe3e3;--ss-info:#2b45c4;--ss-info-soft:#e7edff;
 	--ss-r-lg:14px;--ss-r:10px;--ss-r-sm:6px;
 	--ss-shadow:0 1px 2px rgba(16,24,40,.05),0 1px 3px rgba(16,24,40,.04);
-	max-width:1400px;margin-right:20px;color:var(--ss-ink)
+	margin-right:20px;color:var(--ss-ink)
 }
 .ss-wrap [hidden]{display:none!important}
 .ss-wrap *{box-sizing:border-box}
@@ -60,6 +60,9 @@
 .ss-field__label label{font-weight:600}
 .ss-field__control input[type=text],.ss-field__control input[type=url],.ss-field__control input[type=email],.ss-field__control input[type=number],.ss-field__control input[type=password],.ss-field__control select,.ss-field__control textarea{width:100%;max-width:640px;min-height:40px;padding:6px 12px;border:1px solid #c5c9d0;border-radius:8px}
 .ss-field__control input[type=number]{max-width:160px}
+.ss-model{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.ss-model input[type=text]{flex:1 1 320px}
+.ss-model .ss-help{flex-basis:100%;margin:0}
 .ss-field__control textarea{min-height:96px}
 .ss-secret{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .ss-secret input{flex:1 1 260px}

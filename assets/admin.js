@@ -144,6 +144,33 @@
 			.then(function () { btn.disabled = false; });
 	});
 
+	/* ---------- Ambil daftar model (GET /models), input tetap bisa diketik manual ---------- */
+	document.addEventListener('click', function (e) {
+		var btn = e.target.closest('[data-ss-models]');
+		if (!btn || !form) { return; }
+		var wrap = btn.closest('.ss-model');
+		var list = $('datalist', wrap);
+		var note = $('.ss-help', wrap);
+
+		var data = new FormData();
+		new FormData(form).forEach(function (v, k) { if (k.indexOf('s[') === 0) { data.append(k, v); } });
+		data.append('action', 'shortsmith_list_models');
+
+		btn.disabled = true;
+		note.textContent = 'Mengambil daftar model...';
+		post(data).then(function (res) {
+			if (!res || !res.success) { throw new Error((res && res.data && res.data.message) || 'Permintaan ditolak.'); }
+			list.textContent = '';
+			res.data.models.forEach(function (m) {
+				var o = document.createElement('option');
+				o.value = m;
+				list.appendChild(o);
+			});
+			note.textContent = res.data.models.length + ' model ditemukan. Klik kolom model untuk memilih, atau ketik manual.';
+		}).catch(function (err) { note.textContent = 'Gagal: ' + err.message; })
+			.then(function () { btn.disabled = false; });
+	});
+
 	/* ---------- Job: proses sekarang + progres ---------- */
 	var job = $('#ss-job');
 	if (!job) { return; }
