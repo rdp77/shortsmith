@@ -24,7 +24,12 @@
 		var tabs = $$('.ss-tab'), panels = $$('.ss-panel');
 		if (!tabs.length) { return; }
 		if (!panels.some(function (p) { return p.dataset.panel === name; })) { name = tabs[0].dataset.tab; }
-		tabs.forEach(function (t) { t.classList.toggle('is-active', t.dataset.tab === name); });
+		tabs.forEach(function (t) {
+			var on = t.dataset.tab === name;
+			t.classList.toggle('is-active', on);
+			t.setAttribute('aria-selected', on ? 'true' : 'false');
+			t.tabIndex = on ? 0 : -1;
+		});
 		panels.forEach(function (p) { p.hidden = p.dataset.panel !== name; });
 		var f = $('#ss_tab');
 		if (f) { f.value = name; }
@@ -46,7 +51,18 @@
 	}
 
 	if (form) {
-		$$('.ss-tab').forEach(function (t) { t.addEventListener('click', function () { showTab(t.dataset.tab); }); });
+		$$('.ss-tab').forEach(function (t, i, all) {
+			t.addEventListener('click', function () { showTab(t.dataset.tab); });
+			// Panah kiri/kanan, Home, End: pola tablist standar.
+			t.addEventListener('keydown', function (e) {
+				var j = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: all.length - 1 }[e.key];
+				if (j === undefined) { return; }
+				e.preventDefault();
+				var n = all[(j + all.length) % all.length];
+				showTab(n.dataset.tab);
+				n.focus();
+			});
+		});
 		showTab((location.hash || '').replace('#', ''));
 		form.addEventListener('change', applyShowIf);
 		applyShowIf();
@@ -158,6 +174,8 @@
 		var pct = d.total > 0 ? Math.round(d.processed / d.total * 100) : (d.running ? 5 : 0);
 		el.wrap.hidden = !d.running;
 		el.bar.style.width = pct + '%';
+		el.wrap.setAttribute('aria-valuenow', pct);
+		job.classList.toggle('is-running', !!d.running);
 
 		var msg = d.message || '';
 		if (d.running && d.total > 0) { msg += ' [' + d.processed + '/' + d.total + ']'; }
@@ -194,9 +212,14 @@
 
 	function poll() {
 		return post({ action: 'shortsmith_progress' }).then(function (res) {
-			if (!res || !res.success) { return false; }
+			if (!res || !res.success) { throw new Error('Status job tidak bisa dibaca. Muat ulang halaman.'); }
 			return render(res.data);
-		}).catch(function () { return false; });
+		}).catch(function (err) {
+			el.state.className = 'ss-badge ss-badge--danger';
+			el.state.textContent = 'Status tidak tersedia';
+			el.msg.textContent = err.message;
+			return false;
+		});
 	}
 
 	function loop() {
