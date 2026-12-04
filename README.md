@@ -1,7 +1,5 @@
 # Shortsmith
 
-Built by **rdp77** ([ravidwiputra.web.id](https://ravidwiputra.web.id)).
-
 A personal WordPress plugin that turns **your own YouTube Shorts** into two articles (Indonesian and English) with FAQ and schema, then publishes them automatically every week.
 
 - PHP 8.1+, WordPress 6.0+
