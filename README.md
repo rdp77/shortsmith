@@ -1,26 +1,28 @@
 # Shortsmith
 
-Dibuat oleh **rdp77** ([ravidwiputra.web.id](https://ravidwiputra.web.id)).
+Built by **rdp77** ([ravidwiputra.web.id](https://ravidwiputra.web.id)).
 
-Plugin WordPress pribadi yang menempa **YouTube Shorts milik sendiri** menjadi dua artikel (Indonesia dan Inggris) lengkap dengan FAQ dan schema, lalu menerbitkannya otomatis tiap minggu.
+A personal WordPress plugin that turns **your own YouTube Shorts** into two articles (Indonesian and English) with FAQ and schema, then publishes them automatically every week.
 
 - PHP 8.1+, WordPress 6.0+
-- Tanpa OAuth: hanya API key statis (YouTube Data API, Gemini, atau endpoint kompatibel OpenAI)
+- No OAuth: static API keys only (YouTube Data API, Gemini, or an OpenAI-compatible endpoint)
 
-## Instalasi
+> The admin UI is in Indonesian. Button and menu labels below are quoted exactly as they appear, with an English translation in parentheses.
 
-1. Salin folder `shortsmith` ke `wp-content/plugins/` lalu aktifkan. Migrasi database berjalan otomatis saat aktivasi.
-2. Buka **Shortsmith > Pengaturan** dan isi Channel ID, YouTube API key, serta API key provider AI.
-3. Klik **Tes YouTube** dan **Tes koneksi AI** di tab masing-masing. Tes memakai nilai yang sedang ada di form, jadi bisa dicoba sebelum disimpan. Di tab AI ada juga **Tes dengan video** (Gemini) yang membuat artikel dari satu video tanpa menyimpan apa pun.
-4. Isi SMTP dan email penerima di tab Notifikasi, lalu klik **Kirim email tes**.
-5. Buka **Shortsmith > Video**, klik **Dry-run sekarang**, dan nilai hasilnya pada 5-10 Shorts sebelum mengaktifkan penerbitan otomatis (atau set Mode penerbitan ke "draft" dulu).
-6. Untuk memproses hari ini juga tanpa menunggu jadwal mingguan, klik **Proses sekarang** di kartu Job (progres dan log tampil langsung). Jika WP-Cron tidak mengambil job, pakai **Jalankan langsung di halaman ini**.
+## Installation
 
-Riwayat perubahan bisa dilihat di **Shortsmith > Changelog** atau di `CHANGELOG.md`.
+1. Copy the `shortsmith` folder to `wp-content/plugins/` and activate it. Database migrations run automatically on activation.
+2. Open **Shortsmith > Pengaturan** (Settings) and fill in the Channel ID, YouTube API key, and the AI provider API key.
+3. Click **Tes YouTube** (Test YouTube) and **Tes koneksi AI** (Test AI connection) in their tabs. Tests use the values currently in the form, so you can try them before saving. The AI tab also has **Tes dengan video** (Test with video, Gemini), which generates an article from one video without saving anything.
+4. Fill in SMTP and the recipient email in the Notifikasi (Notifications) tab, then click **Kirim email tes** (Send test email).
+5. Open **Shortsmith > Video**, click **Dry-run sekarang** (Dry-run now), and review the output on 5-10 Shorts before enabling auto-publish (or set the publish mode to "draft" first).
+6. To process today without waiting for the weekly schedule, click **Proses sekarang** (Process now) on the Job card (progress and logs show live). If WP-Cron does not pick up the job, use **Jalankan langsung di halaman ini** (Run directly on this page).
 
-## Cron (disarankan, aaPanel)
+The changelog is available at **Shortsmith > Changelog** or in `CHANGELOG.md`.
 
-Matikan WP-Cron bawaan dan panggil dari cron server tiap 5 menit:
+## Cron (recommended, aaPanel)
+
+Disable the built-in WP-Cron and call it from the server cron every 5 minutes:
 
 ```php
 // wp-config.php
@@ -28,71 +30,71 @@ define( 'DISABLE_WP_CRON', true );
 ```
 
 ```
-*/5 * * * * curl -s https://domain-kamu.com/wp-cron.php?doing_wp_cron >/dev/null 2>&1
+*/5 * * * * curl -s https://your-domain.com/wp-cron.php?doing_wp_cron >/dev/null 2>&1
 ```
 
-Isi **URL heartbeat** dengan monitor eksternal (mis. UptimeRobot heartbeat) agar cron yang mati terdeteksi dari luar.
+Set the **heartbeat URL** to an external monitor (e.g. an UptimeRobot heartbeat) so a dead cron is detected from outside.
 
-## Transkrip (Supadata) dan mode tanpa AI
+## Transcripts (Supadata) and no-AI mode
 
-- Isi **Supadata API key** di tab Transkrip. Transkrip diambil lewat `GET /v1/transcript`, **disimpan di database** sekali per video, lalu dipakai AI atau diterbitkan langsung.
-- Mode `auto` memakai caption YouTube dan jatuh ke transkrip AI Supadata bila tidak ada; `native` hanya caption (1 kredit); `generate` selalu AI (2 kredit per menit).
-- **Aktifkan AI** (tab AI): jika dimatikan, transkrip langsung menjadi satu artikel dalam bahasa video, tanpa FAQ dan tanpa terjemahan.
-- Di halaman **Video**, tiap video bisa diproses langsung: "Buat artikel (AI)", "Buat artikel tanpa AI", atau "Dry-run".
-- **Standar panjang minimum** (default 200 kata): AI diminta mencapainya, dengan satu penulisan ulang otomatis jika kurang. Hasil yang tetap kurang disimpan sebagai draft.
+- Fill in the **Supadata API key** in the Transkrip (Transcript) tab. Transcripts are fetched via `GET /v1/transcript`, **stored in the database** once per video, then used by the AI or published directly.
+- `auto` mode uses YouTube captions and falls back to Supadata AI transcription when none exist; `native` uses captions only (1 credit); `generate` always uses AI (2 credits per minute).
+- **Aktifkan AI** (Enable AI, AI tab): when disabled, the transcript becomes a single article in the video's language, with no FAQ and no translation.
+- On the **Video** page, each video can be processed directly: "Buat artikel (AI)" (Create article, AI), "Buat artikel tanpa AI" (Create article without AI), or "Dry-run".
+- **Minimum length standard** (default 200 words): the AI is asked to reach it, with one automatic rewrite if it falls short. Output that is still too short is saved as a draft.
 
-## Banyak bahasa dan melengkapi bahasa yang belum ada
+## Multiple languages and filling in missing ones
 
-- **Pengaturan > Jadwal dan penerbitan > Bahasa artikel**: kode ISO dipisah koma (default `id,en`, maksimal 6). Run normal membuat semua bahasa target.
-- Video yang baru punya sebagian bahasa (mis. hanya Indonesia) ditandai badge putus-putus di kolom Artikel. Klik **Buat bahasa yang belum ada (EN)** di baris video, atau **Lengkapi bahasa yang belum ada** di kartu Job untuk semua video.
-- Bahasa tambahan dibuat dari artikel yang sudah terbit (adaptasi, bukan terjemahan kata per kata), mengikuti status artikel sumber, dan dihubungkan sebagai terjemahan Polylang. Jika gagal quality gate, hasilnya draft. Status video yang sudah terbit tidak berubah.
-- Tiap bahasa harus ada di Polylang jika dipakai. Bahasa yang tidak ditemukan menghentikan proses sebelum post apa pun dibuat.
+- **Pengaturan > Jadwal dan penerbitan > Bahasa artikel** (Settings > Schedule and publishing > Article languages): comma-separated ISO codes (default `id,en`, max 6). A normal run creates all target languages.
+- Videos that have only some languages (e.g. Indonesian only) get a dashed badge in the Artikel (Article) column. Click **Buat bahasa yang belum ada (EN)** (Create missing languages) on the video row, or **Lengkapi bahasa yang belum ada** (Complete missing languages) on the Job card for all videos.
+- Extra languages are created from the already published article (adaptation, not word-for-word translation), follow the source article's status, and are linked as Polylang translations. If they fail the quality gate, they are saved as drafts. The status of already published videos does not change.
+- Every language in use must exist in Polylang. A language that cannot be found stops processing before any post is created.
 
 ## Polylang
 
-- Kode bahasa di pengaturan (default `id` dan `en`) dicocokkan dengan bahasa Polylang lewat slug atau locale. Jika bahasanya belum dibuat di Polylang, video berstatus `failed` dan email dikirim **sebelum** post apa pun dibuat.
-- Bahasa tiap post diverifikasi setelah diatur, lalu kategori, tag, dan thumbnail dibuat per bahasa, dan kedua artikel dihubungkan sebagai terjemahan.
-- **Pengaturan > Jadwal dan penerbitan > Uji Polylang**: "Periksa Polylang" menampilkan bahasa yang terdeteksi dan kondisi artikel terakhir. "Perbaiki bahasa artikel yang sudah terbit" mengatur ulang bahasa dan hubungan terjemahan artikel lama. Per video, tombolnya ada di daftar Video.
-- Mode tanpa AI hanya menghasilkan satu artikel (bahasa transkrip), jadi tidak ada versi bahasa lain.
+- Language codes in the settings (default `id` and `en`) are matched to Polylang languages by slug or locale. If the language does not exist in Polylang yet, the video is marked `failed` and an email is sent **before** any post is created.
+- Each post's language is verified after being set, then categories, tags, and the thumbnail are created per language, and the articles are linked as translations.
+- **Pengaturan > Jadwal dan penerbitan > Uji Polylang** (Test Polylang): "Periksa Polylang" (Check Polylang) shows detected languages and the state of the latest articles. "Perbaiki bahasa artikel yang sudah terbit" (Fix language of published articles) resets the language and translation links of older articles. Per-video buttons are in the Video list.
+- No-AI mode produces only one article (the transcript's language), so there are no other language versions.
 
-## Struktur artikel
+## Article structure
 
-Mode AI menghasilkan: paragraf pembuka tanpa heading, 3-5 bagian `<h2>` deskriptif, kesimpulan, FAQ 3-5 item, dan panjang minimum sesuai pengaturan. Quality gate memeriksa panjang, heading, FAQ, dan bahasa. Jika ada yang gagal, AI diminta menulis ulang sekali sebelum artikel diputuskan terbit atau menjadi draft.
+AI mode produces: an opening paragraph without a heading, 3-5 descriptive `<h2>` sections, a conclusion, a 3-5 item FAQ, and the minimum length from the settings. The quality gate checks length, headings, FAQ, and language. If anything fails, the AI is asked to rewrite once before the article is either published or saved as a draft.
 
-## Alur
+## Flow
 
-1. Scheduler (mingguan, zona waktu situs) mengambil RSS channel.
-2. Video baru dicek durasinya, hanya Shorts (≤ 180 detik) yang lanjut.
-3. Transkrip diambil lewat Supadata dan disimpan (wajib ada sebelum langkah berikutnya).
-4. AI membuat JSON artikel ID + EN + FAQ (atau, jika AI nonaktif, transkrip langsung dijadikan artikel).
-5. Quality gate. Lolos: terbit (atau terjadwal sesuai batas per hari). Gagal: draft + email.
-6. Video yang sudah terbit dicek: dihapus/private/judul berubah ditandai di log + email.
-7. Setiap error langsung dikirim lewat email. Cron pembersihan berjalan harian.
+1. The scheduler (weekly, site timezone) fetches the channel RSS.
+2. New videos are checked for duration; only Shorts (≤ 180 seconds) continue.
+3. The transcript is fetched via Supadata and stored (required before the next step).
+4. The AI builds the article JSON for ID + EN + FAQ (or, when AI is disabled, the transcript becomes the article directly).
+5. Quality gate. Pass: published (or scheduled per the daily limit). Fail: draft + email.
+6. Already published videos are checked: deleted/private/title changes are flagged in the log + email.
+7. Every error is emailed immediately. A cleanup cron runs daily.
 
-## Provider AI
+## AI providers
 
-| Provider | Input | Catatan |
+| Provider | Input | Notes |
 |---|---|---|
-| Gemini | URL video + transkrip | Fitur video YouTube berstatus preview, hanya video publik |
-| OpenAI-compatible | Teks (transkrip) | Transkrip otomatis dari Supadata; tempel manual sebagai cadangan |
+| Gemini | Video URL + transcript | YouTube video input is in preview, public videos only |
+| OpenAI-compatible | Text (transcript) | Transcript comes from Supadata automatically; paste manually as a fallback |
 
-## Migrasi database
+## Database migrations
 
-File di `migrations/` dijalankan berurutan menurut nama dan dicatat di option `shortsmith_migrations`. Untuk menambah migrasi, buat file baru, mis. `2026_12_15_000004_nama.php`:
+Files in `migrations/` run in name order and are recorded in the `shortsmith_migrations` option. To add a migration, create a new file, e.g. `2026_12_15_000004_name.php`:
 
 ```php
 <?php
 return [
-	'up'   => static function (): void { /* ubah skema */ },
-	'down' => static function (): void { /* batalkan */ },
+	'up'   => static function (): void { /* change schema */ },
+	'down' => static function (): void { /* revert */ },
 ];
 ```
 
-Naikkan `SHORTSMITH_VERSION` dan catat di `CHANGELOG.md`. Migrasi tertunda dijalankan otomatis. WP-CLI:
+Bump `SHORTSMITH_VERSION` and note it in `CHANGELOG.md`. Pending migrations run automatically. WP-CLI:
 
 ```
-wp shortsmith migrate              # jalankan yang tertunda
-wp shortsmith migrate --rollback   # batalkan yang terakhir
+wp shortsmith migrate              # run pending
+wp shortsmith migrate --rollback   # revert the last one
 ```
 
 ## WP-CLI
@@ -103,25 +105,25 @@ wp shortsmith status
 wp shortsmith cleanup
 ```
 
-## Struktur
+## Layout
 
 ```
 shortsmith.php            bootstrap
-includes/                 kelas (autoload: Shortsmith\Quality_Gate => class-quality-gate.php)
-migrations/               migrasi database berurutan
-assets/                   facade embed + CSS admin
-tests/run.php             test logika murni (php tests/run.php)
-uninstall.php             pembersihan opsional
+includes/                 classes (autoload: Shortsmith\Quality_Gate => class-quality-gate.php)
+migrations/               ordered database migrations
+assets/                   embed facade + admin CSS
+tests/run.php             pure logic tests (php tests/run.php)
+uninstall.php             optional cleanup
 CHANGELOG.md
 ```
 
-## Keamanan
+## Security
 
-- API key dan password SMTP disimpan terenkripsi dengan kunci turunan salt WordPress. Jika salt di `wp-config.php` berubah, isi ulang key.
-- Semua aksi admin memakai nonce dan capability `manage_options`.
-- Output AI disanitasi (`wp_kses_post`), JSON-LD di-escape, dan isi video diperlakukan sebagai data di prompt.
+- API keys and the SMTP password are stored encrypted with a key derived from the WordPress salts. If the salts in `wp-config.php` change, re-enter the keys.
+- All admin actions use nonces and the `manage_options` capability.
+- AI output is sanitized (`wp_kses_post`), JSON-LD is escaped, and video content is treated as data in the prompt.
 
-## Catatan penting
+## Important notes
 
-- Plugin ini belum diuji pada instalasi WordPress sungguhan. Lihat "Known limitations" di `CHANGELOG.md`.
-- Auto-publish berarti kesalahan AI langsung terindeks. Pertimbangkan **Jeda terbit** 24 jam dan batas per hari.
+- This plugin has not been tested on a real WordPress install yet. See "Known limitations" in `CHANGELOG.md`.
+- Auto-publish means AI mistakes get indexed right away. Consider a 24-hour **publish delay** and a daily limit.
