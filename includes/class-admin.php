@@ -219,8 +219,11 @@ class Admin {
 
 	/** Job card: status, schedule, process-now button, progress, and live log. */
 	private static function job_card(): void {
-		$next = Scheduler::next_run();
-		$last = (int) get_option( 'shortsmith_last_run', 0 );
+		$next     = Scheduler::next_run();
+		$last     = (int) get_option( 'shortsmith_last_run', 0 );
+		$usage    = Usage::month();
+		$budget   = Usage::budget();
+		$outdated = Pipeline::outdated_count();
 		?>
 		<div class="ss-card ss-job" id="ss-job">
 			<div class="ss-card__head">
@@ -230,11 +233,15 @@ class Admin {
 			<div class="ss-job__meta">
 				<div><span>Run berikutnya</span><strong data-ss="next"><?php echo esc_html( $next ? wp_date( 'D, d M Y H:i', $next ) : '-' ); ?></strong></div>
 				<div><span>Run terakhir</span><strong data-ss="last"><?php echo esc_html( $last ? wp_date( 'D, d M Y H:i', $last ) : '-' ); ?></strong></div>
+				<div><span>Token AI bulan ini</span><strong><?php echo esc_html( number_format_i18n( $usage['in'] + $usage['out'] ) . ( $budget ? ' / ' . number_format_i18n( $budget ) : '' ) . ( Usage::exceeded() ? ' (batas tercapai)' : '' ) ); ?></strong></div>
 			</div>
 			<div class="ss-actions">
 				<button type="button" class="button button-primary" data-ss-run="0">Proses sekarang</button>
 				<button type="button" class="button" data-ss-run="1">Dry-run sekarang</button>
 				<button type="button" class="button" data-ss-complete-all title="Buat artikel untuk bahasa target yang belum ada pada video yang sudah terbit">Lengkapi bahasa yang belum ada</button>
+				<?php if ( $outdated ) : ?>
+					<button type="button" class="button" data-ss-process data-video="" data-mode="refresh" title="Menulis ulang isi artikel AI lama dengan prompt terbaru. Slug, status, kategori, dan tag tidak berubah.">Perbarui artikel lama ke prompt <?php echo esc_html( Prompt::VERSION ); ?> (<?php echo (int) $outdated; ?>)</button>
+				<?php endif; ?>
 				<button type="button" class="button" data-ss-sync hidden>Jalankan langsung di halaman ini</button>
 			</div>
 			<p class="ss-help">Memproses video baru hari ini juga, tanpa menunggu jadwal mingguan, memakai pengaturan AI saat ini. Dry-run membuat artikel tapi tidak menerbitkannya. Untuk satu video, pakai tombol di daftar video (dengan AI atau tanpa AI). Batas "maks video per run" dan "maks terbit per hari" tetap berlaku.</p>
@@ -435,6 +442,9 @@ class Admin {
 		}
 		if ( $missing && in_array( $status, [ 'published', 'scheduled', 'drafted' ], true ) ) {
 			echo '<button type="button" class="button button-small button-primary" data-ss-process data-mode="complete" data-video="' . esc_attr( $vid ) . '" data-langs="' . esc_attr( implode( ',', $missing ) ) . '">Buat bahasa yang belum ada (' . esc_html( strtoupper( implode( ', ', $missing ) ) ) . ')</button>';
+		}
+		if ( $posts && '' !== (string) $r['model'] && Prompt::VERSION !== (string) $r['prompt_version'] && in_array( $status, [ 'published', 'scheduled', 'drafted' ], true ) ) {
+			echo '<button type="button" class="button button-small" data-ss-process data-mode="refresh" data-video="' . esc_attr( $vid ) . '" title="Tulis ulang isi artikel dengan prompt terbaru. Slug dan status tidak berubah.">Perbarui ke prompt ' . esc_html( Prompt::VERSION ) . '</button>';
 		}
 		if ( $posts && Polylang_Bridge::active() ) {
 			echo '<button type="button" class="button button-small" data-ss-repair data-video="' . esc_attr( $vid ) . '">Perbaiki bahasa (Polylang)</button>';

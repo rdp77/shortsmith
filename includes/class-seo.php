@@ -3,7 +3,7 @@ namespace Shortsmith;
 
 defined( 'ABSPATH' ) || exit;
 
-/** Outputs FAQPage schema and hreflang. Integrates with Yoast and Rank Math when active. */
+/** Outputs FAQPage + VideoObject schema and hreflang. Integrates with Yoast and Rank Math when active. */
 class Seo {
 	public static function boot(): void {
 		add_action( 'wp_head', [ self::class, 'print_head' ], 20 );
@@ -11,13 +11,37 @@ class Seo {
 		add_filter( 'rank_math/json_ld', [ self::class, 'rank_math' ], 20 );
 	}
 
-	private static function faq(): array {
+	/** @return array<string,array> schema nodes for the current Shortsmith post, keyed faq / video. */
+	private static function nodes(): array {
 		if ( ! is_singular( 'post' ) ) {
 			return [];
 		}
-		$raw  = (string) get_post_meta( get_the_ID(), '_shortsmith_faq', true );
-		$data = json_decode( $raw, true );
-		return is_array( $data ) ? $data : [];
+		$id  = (int) get_the_ID();
+		$vid = (string) get_post_meta( $id, '_shortsmith_video_id', true );
+		if ( '' === $vid ) {
+			return [];
+		}
+
+		$faq = json_decode( (string) get_post_meta( $id, '_shortsmith_faq', true ), true );
+
+		// Upload date and duration come from the plugin table (rows are never deleted, so old posts work too).
+		global $wpdb;
+		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT title, published_at, duration_seconds FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', $vid ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
+
+		return array_filter(
+			[
+				'faq'   => Schema::faq( is_array( $faq ) ? $faq : [] ),
+				'video' => Schema::video(
+					[
+						'video_id'     => $vid,
+						'name'         => (string) ( $row['title'] ?? '' ) ?: get_the_title( $id ),
+						'description'  => (string) get_post_field( 'post_excerpt', $id ),
+						'published_at' => (string) ( $row['published_at'] ?? '' ) ?: (string) get_post_field( 'post_date_gmt', $id ),
+						'duration'     => (int) ( $row['duration_seconds'] ?? 0 ),
+					]
+				),
+			]
+		);
 	}
 
 	private static function seo_plugin_active(): bool {
@@ -29,11 +53,10 @@ class Seo {
 			return;
 		}
 
-		// FAQ schema: only when Yoast/Rank Math is inactive (both get it injected via filter, not a duplicate block).
+		// Schema: only when Yoast/Rank Math is inactive (both get it injected via filter, not a duplicate block).
 		if ( ! self::seo_plugin_active() ) {
-			$json = Faq_Schema::json_ld( self::faq() );
-			if ( '' !== $json ) {
-				echo '<script type="application/ld+json">' . $json . "</script>\n"; // phpcs:ignore WordPress.Security.EscapeOutput
+			foreach ( self::nodes() as $node ) {
+				echo '<script type="application/ld+json">' . Schema::json_ld( $node ) . "</script>\n"; // phpcs:ignore WordPress.Security.EscapeOutput
 			}
 		}
 
@@ -54,26 +77,34 @@ class Seo {
 			}
 		}
 
+		$default = '';
 		foreach ( $alts as $code => $pid ) {
 			if ( '' !== (string) $code && 'publish' === get_post_status( (int) $pid ) ) {
-				printf( "<link rel=\"alternate\" hreflang=\"%s\" href=\"%s\" />\n", esc_attr( (string) $code ), esc_url( get_permalink( (int) $pid ) ) );
+				$url     = get_permalink( (int) $pid );
+				$default = $default ?: $url; // The first language is the one written from the transcript.
+				printf( "<link rel=\"alternate\" hreflang=\"%s\" href=\"%s\" />\n", esc_attr( (string) $code ), esc_url( $url ) );
 			}
+		}
+		if ( '' !== $default && count( $alts ) > 1 ) {
+			printf( "<link rel=\"alternate\" hreflang=\"x-default\" href=\"%s\" />\n", esc_url( $default ) );
 		}
 	}
 
 	public static function yoast_graph( $graph ) {
-		$node = Faq_Schema::build( self::faq() );
-		if ( $node && is_array( $graph ) ) {
-			$node['@id'] = get_permalink() . '#shortsmith-faq';
-			$graph[]     = $node;
+		if ( is_array( $graph ) ) {
+			foreach ( self::nodes() as $key => $node ) {
+				$node['@id'] = get_permalink() . '#shortsmith-' . $key;
+				$graph[]     = $node;
+			}
 		}
 		return $graph;
 	}
 
 	public static function rank_math( $data ) {
-		$node = Faq_Schema::build( self::faq() );
-		if ( $node && is_array( $data ) ) {
-			$data['shortsmithFaq'] = $node;
+		if ( is_array( $data ) ) {
+			foreach ( self::nodes() as $key => $node ) {
+				$data[ 'shortsmith' . ucfirst( $key ) ] = $node;
+			}
 		}
 		return $data;
 	}

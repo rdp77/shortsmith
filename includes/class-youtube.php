@@ -60,9 +60,49 @@ class Youtube {
 	}
 
 	/**
+	 * Latest uploads via the channel's uploads playlist (UC... => UU...). Unlike RSS (capped at 15 entries),
+	 * this returns up to 50, so a busy week of uploads is never lost. 1 quota unit per call.
+	 *
+	 * @return array[] same shape as fetch_feed(), oldest first.
+	 */
+	public static function fetch_uploads( string $channel_id, string $api_key ): array {
+		if ( 0 !== strpos( $channel_id, 'UC' ) ) {
+			throw new \RuntimeException( 'Channel ID harus diawali UC.' );
+		}
+		$url = add_query_arg(
+			[
+				'part'       => 'snippet,contentDetails',
+				'playlistId' => 'UU' . substr( $channel_id, 2 ),
+				'maxResults' => 50,
+				'key'        => $api_key,
+			],
+			'https://www.googleapis.com/youtube/v3/playlistItems'
+		);
+		return array_reverse( self::parse_playlist( Http::json( 'GET', $url, [], null, 20, 3, [ $api_key ] ) ) );
+	}
+
+	/** playlistItems.list response => [video_id, title, published] (newest first). Pure function. */
+	public static function parse_playlist( array $data ): array {
+		$out = [];
+		foreach ( (array) ( $data['items'] ?? [] ) as $item ) {
+			$id = trim( (string) ( $item['contentDetails']['videoId'] ?? $item['snippet']['resourceId']['videoId'] ?? '' ) );
+			if ( '' === $id ) {
+				continue;
+			}
+			$ts    = strtotime( (string) ( $item['contentDetails']['videoPublishedAt'] ?? $item['snippet']['publishedAt'] ?? '' ) );
+			$out[] = [
+				'video_id'  => $id,
+				'title'     => trim( (string) ( $item['snippet']['title'] ?? '' ) ),
+				'published' => $ts ? gmdate( 'Y-m-d H:i:s', $ts ) : null,
+			];
+		}
+		return $out;
+	}
+
+	/**
 	 * Video details via videos.list (API key). Deleted or private videos are absent from the result.
 	 *
-	 * @return array<string,array{title:string,duration:int,privacy:string}>
+	 * @return array<string,array{title:string,duration:int,privacy:string,description:string,tags:string}>
 	 */
 	public static function fetch_details( array $ids, string $api_key ): array {
 		$map = [];
@@ -81,7 +121,9 @@ class Youtube {
 				$map[ (string) $item['id'] ] = [
 					'title'    => (string) ( $item['snippet']['title'] ?? '' ),
 					'duration' => self::parse_duration( (string) ( $item['contentDetails']['duration'] ?? '' ) ),
-					'privacy'  => (string) ( $item['status']['privacyStatus'] ?? '' ),
+					'privacy'     => (string) ( $item['status']['privacyStatus'] ?? '' ),
+					'description' => mb_substr( trim( (string) ( $item['snippet']['description'] ?? '' ) ), 0, 3000 ),
+					'tags'        => implode( ', ', array_slice( array_map( 'strval', (array) ( $item['snippet']['tags'] ?? [] ) ), 0, 20 ) ),
 				];
 			}
 		}

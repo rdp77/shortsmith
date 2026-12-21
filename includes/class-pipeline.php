@@ -8,6 +8,13 @@ defined( 'ABSPATH' ) || exit;
  * detect duplicates, build the article (with AI or straight from the transcript), quality gate, publish.
  */
 class Pipeline {
+	/**
+	 * Seconds one web request may spend on the queue before the rest continues in a new request.
+	 * One video can take minutes (transcript polling, one AI call per language plus rewrites), and php-fpm
+	 * or a proxy kills long requests. Checked between videos only, never in the middle of one.
+	 */
+	const REQUEST_BUDGET = 120;
+
 	private Duplicate_Detector $dups;
 	private Publisher $publisher;
 
@@ -17,35 +24,51 @@ class Pipeline {
 	}
 
 	/**
-	 * @param bool      $dry   Generate and store the result without creating posts.
-	 * @param string    $only  A specific video ID (processed directly from the video list). Empty = normal run.
+	 * @param bool      $dry    Generate and store the result without creating posts.
+	 * @param string    $only   A specific video ID (processed directly from the video list). Empty = normal run.
 	 * @param bool|null $use_ai true = force AI, false = no AI, null = follow settings.
+	 * @param int       $limit  Videos left for this run (continuation). 0 = "max videos per run" setting.
+	 * @param string    $since  UTC start of the run this request continues ('' = new run). Failed videos
+	 *                          retried earlier in the same run are not picked up again.
 	 * @return array<string,int> stats per status.
 	 */
-	public function run( bool $dry = false, string $only = '', ?bool $use_ai = null ): array {
-		if ( '' === $only ) {
+	public function run( bool $dry = false, string $only = '', ?bool $use_ai = null, int $limit = 0, string $since = '' ): array {
+		$fresh = '' === $only && '' === $since;
+		if ( $fresh ) {
 			update_option( 'shortsmith_last_attempt', time(), false ); // Proof the cron fired, whether or not it succeeds.
 		}
+		$next = null; // [videos left, run start] when the queue continues in another request.
 
 		[ $stats, $ok ] = $this->locked(
 			'run',
 			$dry,
 			$only,
-			function ( array &$stats ) use ( $dry, $only, $use_ai ): bool {
+			function ( array &$stats ) use ( $dry, $only, $use_ai, $limit, $since, $fresh, &$next ): bool {
 				$this->recover_stuck();
 				$ai_now = $use_ai ?? ! empty( Settings::get( 'ai_enabled' ) );
-				Logger::info( 'run_start', ( $dry ? 'Dry-run' : 'Run' ) . ( $only ? " untuk video {$only}" : '' ) . ( $ai_now ? ' (dengan AI)' : ' (tanpa AI)' ) . ' dimulai.' );
+				$start  = '' !== $since ? $since : Db::now();
+				Logger::info( 'run_start', ( $dry ? 'Dry-run' : 'Run' ) . ( $only ? " untuk video {$only}" : '' ) . ( '' !== $since ? ' (lanjutan)' : '' ) . ( $ai_now ? ' (dengan AI)' : ' (tanpa AI)' ) . ' dimulai.' );
 
 				$ok = true;
-				if ( '' === $only ) {
-					Progress::merge( [ 'message' => 'Mengambil feed YouTube dan mendeteksi video baru...' ] );
+				if ( $fresh ) {
+					Progress::merge( [ 'message' => 'Mengambil daftar upload YouTube dan mendeteksi video baru...' ] );
 					$ok = $this->discover();
 				}
 
-				$queue = $this->queue( $only );
+				$queue = $this->queue( $only, $limit, $since );
 				Progress::merge( [ 'total' => count( $queue ), 'message' => $queue ? 'Memproses antrean...' : 'Tidak ada video untuk diproses.' ] );
 
+				$began = time();
 				foreach ( $queue as $i => $row ) {
+					if ( $ai_now && Usage::exceeded() ) {
+						$this->budget_notice( count( $queue ) - $i );
+						break;
+					}
+					if ( $i > 0 && '' === $only && $this->out_of_time( $began ) ) {
+						$next = [ count( $queue ) - $i, $start ];
+						Logger::info( 'run_continued', "Batas waktu per request tercapai, {$next[0]} video dilanjutkan di request berikutnya." );
+						break;
+					}
 					Lock::touch();
 					Progress::merge( [ 'processed' => $i, 'message' => 'Memproses: ' . ( $row['title'] ?: $row['video_id'] ) ] );
 					$status           = $this->process( $row, $dry, $use_ai );
@@ -54,8 +77,10 @@ class Pipeline {
 				}
 
 				if ( '' === $only ) {
-					$this->watch();
-					$this->summary( $stats, $dry );
+					if ( ! $next ) {
+						$this->watch();
+					}
+					$this->summary( $stats, $dry, (bool) $next );
 				}
 
 				Logger::info( 'run_end', 'Run selesai.', '', $stats );
@@ -63,17 +88,26 @@ class Pipeline {
 			}
 		);
 
-		if ( $ok && '' === $only ) {
+		// Scheduled after the lock is released, otherwise the continuation could find it still held.
+		if ( $next ) {
+			Scheduler::run_async( $dry, '', Scheduler::ai_to_mode( $use_ai ), $next[0], $next[1] );
+		}
+		if ( $ok && '' === $only && ! $next ) {
 			update_option( 'shortsmith_last_run', time(), false );
 			$this->heartbeat();
 		}
 		return $stats;
 	}
 
+	/** WP-CLI has no request timeout, so it processes the whole queue in one go. */
+	private function out_of_time( int $began ): bool {
+		return ! ( defined( 'WP_CLI' ) && WP_CLI ) && time() - $began >= self::REQUEST_BUDGET;
+	}
+
 	/**
-	 * Run $work under the run lock, with the same progress and crash handling for run and complete languages.
+	 * Run $work under the run lock, with the same progress and crash handling for every job kind.
 	 *
-	 * @param string                        $kind run | complete (used in the log event name).
+	 * @param string                        $kind run | complete | refresh (used in the log event name).
 	 * @param callable(array &$stats): bool $work Returns false when unsuccessful.
 	 * @return array{0:array<string,int>,1:bool} [stats, success]
 	 */
@@ -90,7 +124,7 @@ class Pipeline {
 		try {
 			$ok = $work( $stats );
 		} catch ( \Throwable $e ) {
-			$label = 'complete' === $kind ? 'Melengkapi bahasa' : 'Run';
+			$label = [ 'complete' => 'Melengkapi bahasa', 'refresh' => 'Memperbarui artikel' ][ $kind ] ?? 'Run';
 			Notifier::error( "{$kind}_crashed", "{$label} berhenti karena error tak terduga: " . $e->getMessage(), Logger::exception_context( $e, [ 'stats' => $stats ] ), $only );
 		} finally {
 			Lock::release();
@@ -114,7 +148,10 @@ class Pipeline {
 		Notifier::error( 'stuck_recovered', count( $ids ) . ' video tertahan di status processing karena run sebelumnya mati, dikembalikan ke failed agar dicoba ulang. Periksa error_log PHP server untuk penyebabnya.', [ 'video_ids' => $ids ] );
 	}
 
-	/** Find new videos in the RSS feed, store them as pending rows (Shorts) or skipped (not Shorts). */
+	/**
+	 * Find new videos, store them as pending rows (Shorts) or skipped (not Shorts).
+	 * Source: the uploads playlist (up to 50 latest). RSS (15 latest) is only the fallback.
+	 */
 	private function discover(): bool {
 		global $wpdb;
 		$s = Settings::all();
@@ -125,16 +162,21 @@ class Pipeline {
 		}
 
 		try {
-			$feed = Youtube::fetch_feed( (string) $s['channel_id'] );
+			$feed = Youtube::fetch_uploads( (string) $s['channel_id'], (string) $s['youtube_api_key'] );
 		} catch ( \Throwable $e ) {
-			Notifier::error( 'feed_failed', 'RSS YouTube gagal diambil: ' . $e->getMessage(), Logger::exception_context( $e, [ 'channel_id' => $s['channel_id'] ] ) );
-			return false;
+			Logger::warning( 'uploads_failed', 'Daftar upload lewat YouTube Data API gagal, memakai RSS (maks 15 video terbaru): ' . $e->getMessage(), '', Logger::exception_context( $e ) );
+			try {
+				$feed = Youtube::fetch_feed( (string) $s['channel_id'] );
+			} catch ( \Throwable $e2 ) {
+				Notifier::error( 'feed_failed', 'Daftar video YouTube gagal diambil (API dan RSS): ' . $e2->getMessage(), Logger::exception_context( $e2, [ 'channel_id' => $s['channel_id'] ] ) );
+				return false;
+			}
 		}
 
 		$fresh = $this->dups->unseen( array_column( $feed, 'video_id' ) );
 		$new   = array_values( array_filter( $feed, fn( $v ) => in_array( $v['video_id'], $fresh, true ) ) );
 		if ( ! $new ) {
-			Logger::info( 'no_new_videos', 'Tidak ada video baru di feed.' );
+			Logger::info( 'no_new_videos', 'Tidak ada video baru.' );
 			return true;
 		}
 
@@ -161,6 +203,8 @@ class Pipeline {
 				[
 					'video_id'          => $id,
 					'title'             => $title,
+					'description'       => $det['description'],
+					'yt_tags'           => $det['tags'],
 					'published_at'      => $v['published'],
 					'duration_seconds'  => $det['duration'],
 					'status'            => $is_short ? 'pending' : 'skipped',
@@ -179,7 +223,7 @@ class Pipeline {
 		return true;
 	}
 
-	private function queue( string $only ): array {
+	private function queue( string $only, int $limit = 0, string $since = '' ): array {
 		global $wpdb;
 		$t = Db::table( 'videos' );
 
@@ -187,9 +231,10 @@ class Pipeline {
 			return array_filter( [ $this->row( $only ) ] );
 		}
 
-		$limit = max( 1, (int) Settings::get( 'max_videos_per_run' ) );
+		$limit = $limit > 0 ? $limit : max( 1, (int) Settings::get( 'max_videos_per_run' ) );
+		$retry = '' !== $since ? $wpdb->prepare( ' AND updated_at < %s', $since ) : '';
 		return (array) $wpdb->get_results(
-			$wpdb->prepare( "SELECT * FROM {$t} WHERE status = 'pending' OR ( status = 'failed' AND attempts < 3 ) ORDER BY published_at ASC, id ASC LIMIT %d", $limit ), // phpcs:ignore WordPress.DB.PreparedSQL
+			$wpdb->prepare( "SELECT * FROM {$t} WHERE status = 'pending' OR ( status = 'failed' AND attempts < 3{$retry} ) ORDER BY published_at ASC, id ASC LIMIT %d", $limit ), // phpcs:ignore WordPress.DB.PreparedSQL
 			ARRAY_A
 		);
 	}
@@ -220,7 +265,7 @@ class Pipeline {
 			$step     = 'provider';
 			$provider = $ai ? Provider_Factory::make() : null;
 
-			// The transcript is always required: AI only polishes it (humanizer), it never reads the video.
+			// The transcript is always required: AI builds on it, it never reads the video.
 			if ( '' === $transcript['text'] ) {
 				$this->update( $id, [ 'status' => 'needs_transcript', 'attempts' => (int) $row['attempts'] ] );
 				$why = '' !== $transcript_e ? $transcript_e : 'Supadata API key belum diisi.';
@@ -229,14 +274,17 @@ class Pipeline {
 			}
 
 			// 2. Build the article.
-			$step = $ai ? 'generate_ai' : 'build_plain';
-			$min  = Settings::min_words();
+			$step    = $ai ? 'generate_ai' : 'build_plain';
+			$min     = Settings::min_words();
+			$targets = Languages::targets();
+			$primary = self::primary( $transcript['lang'], $targets );
+			$failed  = [];
 			Progress::merge( [ 'message' => ( $ai ? '[2/3] AI menulis artikel dari transkrip: ' : '[2/3] Menyusun artikel dari transkrip (tanpa AI): ' ) . $label ] );
 			if ( $ai ) {
-				$langs = Languages::targets();
-				[ $articles, $usage, $model, $rewrote ] = $this->generate( $provider, $row, $transcript['text'], $min, $langs );
+				$row = $this->with_details( $row );
+				[ $articles, $usage, $model, $rewrote, $failed ] = $this->write( $provider, $row, $transcript['text'], $min, self::primary_first( $primary, $targets ) );
 				if ( $rewrote ) {
-					Logger::info( 'rewrite_pass', 'Draf pertama belum memenuhi standar panjang/struktur, ditulis ulang otomatis.', $vid );
+					Logger::info( 'rewrite_pass', 'Draf pertama belum memenuhi standar panjang/struktur/SEO, ditulis ulang otomatis.', $vid );
 				}
 				$this->update(
 					$id,
@@ -250,15 +298,12 @@ class Pipeline {
 				);
 			} else {
 				// Without AI there is no translation: one article in the transcript language (if it is a target language).
-				$targets  = Languages::targets();
-				$iso      = substr( strtolower( $transcript['lang'] ), 0, 2 );
-				$lang_key = in_array( $iso, $targets, true ) ? $iso : $targets[0];
-				$articles = [ $lang_key => Plain_Article::build( (string) $row['title'], $transcript['text'] ) ];
+				$articles = [ $primary => Plain_Article::build( (string) $row['title'], $transcript['text'] ) ];
 				$model    = '';
 				$this->update( $id, [ 'payload' => wp_json_encode( $articles, JSON_UNESCAPED_UNICODE ), 'model' => '', 'prompt_version' => '' ] );
 			}
 
-			// STEP 3: quality gate (length, headings, FAQ), then publish. Failing the gate = draft, not an error.
+			// STEP 3: quality gate (length, headings, FAQ, SEO), then publish. Failing the gate = draft, not an error.
 			Progress::merge( [ 'message' => "[3/3] Quality gate dan penerbitan: {$label}" ] );
 			$step = 'quality_gate';
 			$soft = $this->problems( $articles, $min, $ai );
@@ -273,8 +318,11 @@ class Pipeline {
 				return 'duplicate';
 			}
 
+			$missing_note = $failed ? [ 'Bahasa gagal dibuat: ' . implode( ', ', array_map( fn( $l, $m ) => strtoupper( $l ) . " ({$m})", array_keys( $failed ), $failed ) ) . '. Pakai tombol "Buat bahasa yang belum ada".' ] : [];
+
 			if ( $dry ) {
-				$this->update( $id, [ 'status' => 'dryrun', 'error' => $soft ? implode( '; ', $soft ) : null ] );
+				$notes = array_merge( $soft, $missing_note );
+				$this->update( $id, [ 'status' => 'dryrun', 'error' => $notes ? mb_substr( implode( '; ', $notes ), 0, 900 ) : null ] );
 				return 'dryrun';
 			}
 
@@ -287,12 +335,13 @@ class Pipeline {
 				}
 			}
 
+			$notes = array_merge( $soft, $res['warnings'], $missing_note );
 			$this->update(
 				$id,
 				[
 					'status'     => $res['status'],
 					'publish_at' => $res['publish_at'],
-					'error'      => ( $soft || $res['warnings'] ) ? mb_substr( implode( '; ', array_merge( $soft, $res['warnings'] ) ), 0, 900 ) : null,
+					'error'      => $notes ? mb_substr( implode( '; ', $notes ), 0, 900 ) : null,
 				] + Languages::db_columns( $res['posts'] )
 			);
 
@@ -302,25 +351,117 @@ class Pipeline {
 			} else {
 				Logger::info( 'article_' . $res['status'], "Artikel {$res['status']}" . ( $ai ? '' : ' (tanpa AI)' ) . ": {$summary}.", $vid );
 			}
+			if ( $missing_note ) {
+				Notifier::notice( 'languages_failed', $missing_note[0], [ 'posts' => $res['posts'] ], $vid );
+			}
 			return $res['status'];
 		} catch ( \Throwable $e ) {
-			$this->update( $id, [ 'status' => 'failed', 'error' => mb_substr( "[{$step}] " . $e->getMessage(), 0, 500 ) ] );
+			// HTTP 429 (rate limit / quota) is temporary and not the video's fault: do not use up its 3 attempts.
+			$attempts = 429 === (int) $e->getCode() ? (int) $row['attempts'] : (int) $row['attempts'] + 1;
+			$this->update( $id, [ 'status' => 'failed', 'attempts' => $attempts, 'error' => mb_substr( "[{$step}] " . $e->getMessage(), 0, 500 ) ] );
 			Notifier::error(
 				'process_failed',
 				"Gagal memproses video pada langkah {$step}: " . $e->getMessage(),
-				Logger::exception_context( $e, [ 'step' => $step, 'attempt' => (int) $row['attempts'] + 1, 'mode' => $ai ? 'ai' : 'plain', 'dry_run' => $dry ] ),
+				Logger::exception_context( $e, [ 'step' => $step, 'attempt' => $attempts, 'mode' => $ai ? 'ai' : 'plain', 'dry_run' => $dry ] ),
 				$vid
 			);
 			return 'failed';
 		}
 	}
 
+	/** Language written from the transcript: the transcript's language if it is a target, else the first target. */
+	public static function primary( string $transcript_lang, array $targets ): string {
+		$iso = substr( strtolower( $transcript_lang ), 0, 2 );
+		return in_array( $iso, $targets, true ) ? $iso : (string) reset( $targets );
+	}
+
+	/** @return string[] $langs with $primary moved to the front. */
+	public static function primary_first( string $primary, array $langs ): array {
+		return array_values( array_unique( array_merge( in_array( $primary, $langs, true ) ? [ $primary ] : [], $langs ) ) );
+	}
+
 	/**
-	 * Generate with AI from the transcript. If the quality gate finds problems (too short, missing headings,
-	 * too few FAQ items, etc.), request one rewrite with the problem list as revision notes.
+	 * Video description and tags give the AI context beyond a short transcript. Rows from before
+	 * v0.7 have none (NULL): fetch them once (1 quota unit). Failure only loses context, never the video.
+	 */
+	private function with_details( array $row ): array {
+		$key = (string) Settings::get( 'youtube_api_key' );
+		if ( ! array_key_exists( 'description', $row ) || null !== $row['description'] || '' === $key ) {
+			return $row;
+		}
+		$vid = (string) $row['video_id'];
+		try {
+			$det = Youtube::fetch_details( [ $vid ], $key )[ $vid ] ?? [ 'description' => '', 'tags' => '' ];
+			$row = [ 'description' => $det['description'], 'yt_tags' => $det['tags'] ] + $row;
+			Db::update( 'videos', [ 'description' => $row['description'], 'yt_tags' => $row['yt_tags'] ], [ 'id' => (int) $row['id'] ] );
+		} catch ( \Throwable $e ) {
+			Logger::warning( 'details_failed', 'Deskripsi video gagal diambil, artikel ditulis dari transkrip saja: ' . $e->getMessage(), $vid, Logger::exception_context( $e ) );
+		}
+		return $row;
+	}
+
+	/**
+	 * Write one article per language, one AI call (plus an optional rewrite) each, so a long output never gets cut
+	 * and a problem in one language never forces rewriting the others.
+	 * Without $source, the first language is written from the transcript and becomes the source of the rest.
+	 * Only that first article is required: a failure in any other language is reported in $failed, so the
+	 * video can still be published and the language completed later.
+	 *
+	 * @param string[]   $langs  First = written from the transcript (when $source is null).
+	 * @param array|null $source Existing source article (complete languages mode): every language is optional.
+	 * @return array{0:array,1:array{in:int,out:int},2:string,3:bool,4:array<string,string>} [articles, tokens, model, rewritten, failed lang => error]
+	 * @throws \Throwable When the required first article fails, or every language fails.
+	 */
+	private function write( Provider $provider, array $row, string $transcript, int $min, array $langs, ?array $source = null ): array {
+		$articles = [];
+		$usage    = [ 'in' => 0, 'out' => 0 ];
+		$model    = '';
+		$rewrote  = false;
+		$failed   = [];
+		$required = null === $source;
+		$last     = null;
+
+		foreach ( $langs as $lang ) {
+			Lock::touch();
+			Progress::merge( [ 'message' => 'AI menulis versi ' . Languages::name( $lang ) . ': ' . ( $row['title'] ?: $row['video_id'] ) ] );
+			try {
+				[ $parsed, $u, $model, $rw ] = $this->generate( $provider, $row, $transcript, $min, [ $lang ], $source );
+			} catch ( \Throwable $e ) {
+				if ( $required ) {
+					throw $e;
+				}
+				$last            = $e;
+				$failed[ $lang ] = mb_substr( $e->getMessage(), 0, 150 );
+				Logger::warning( 'language_failed', 'Versi ' . Languages::name( $lang ) . ' gagal dibuat: ' . $e->getMessage(), (string) $row['video_id'], Logger::exception_context( $e, [ 'lang' => $lang ] ) );
+				continue;
+			}
+			$articles[ $lang ] = $parsed[ $lang ];
+			$usage['in']      += $u['in'];
+			$usage['out']     += $u['out'];
+			$rewrote           = $rewrote || $rw;
+			if ( null === $source ) {
+				$source = self::as_source( $lang, $parsed[ $lang ] );
+			}
+			$required = false;
+		}
+
+		if ( ! $articles && $last ) {
+			throw $last;
+		}
+		return [ $articles, $usage, $model, $rewrote, $failed ];
+	}
+
+	/** Article => source shape used by the prompt in translation mode. */
+	private static function as_source( string $lang, array $a ): array {
+		return [ 'lang' => $lang, 'title' => $a['title'], 'content_html' => $a['content_html'], 'faq' => $a['faq'] ];
+	}
+
+	/**
+	 * Generate with AI. If the quality gate finds problems (too short, structure, missing focus keyword,
+	 * FAQ count, etc.), request one revision of that draft with the problem list as notes.
 	 *
 	 * @param string[]   $langs  Output languages.
-	 * @param array|null $source Source article (complete languages mode).
+	 * @param array|null $source Source article (translation mode).
 	 * @return array{0:array,1:array{in:int,out:int},2:string,3:bool} [articles per language, tokens, model, rewritten]
 	 */
 	private function generate( Provider $provider, array $row, string $transcript, int $min, array $langs, ?array $source = null ): array {
@@ -333,7 +474,8 @@ class Pipeline {
 		$rewrote = false;
 
 		if ( $issues ) {
-			$feedback = 'Draf sebelumnya bermasalah: ' . implode( '; ', $issues ) . ". Tulis ulang SEMUA artikel: isi minimal {$min} kata masing-masing, struktur heading sesuai aturan (3-5 bagian <h2>, tanpa <h1>), FAQ 3-5 item, tanpa menambah fakta baru.";
+			// Revising the draft (instead of starting over) keeps what was good and makes reaching the length easier.
+			$feedback = 'Draf sebelumnya bermasalah: ' . implode( '; ', $issues ) . ".\nPerbaiki draf di bawah, jangan mulai dari nol: isi minimal {$min} kata (kembangkan bagian yang tipis sesuai aturan 1b, tambah bagian <h2> bila perlu), paragraf pembuka tanpa heading dengan focus keyword di kalimat pertama, focus keyword persis di judul, 4-6 bagian <h2>, <h3> hanya di dalam <h2>, FAQ 3-5 item, tanpa mengarang fakta spesifik.\n<draft>\n" . wp_json_encode( $parsed, JSON_UNESCAPED_UNICODE ) . "\n</draft>";
 			try {
 				$res2    = $provider->generate( $row, $transcript, $feedback, $opts );
 				$parsed2 = Output_Parser::parse( $res2['text'], $langs );
@@ -351,13 +493,18 @@ class Pipeline {
 		return [ $parsed, $usage, $model, $rewrote ];
 	}
 
-	/** @return string[] all quality gate problems across all languages. $ai false = FAQ not required. */
+	/** @return string[] all quality gate problems across all languages. $ai false = FAQ, structure, and keyword not required. */
 	private function problems( array $parsed, int $min, bool $ai = true ): array {
 		$all = [];
 		foreach ( $parsed as $lang => $art ) {
 			$all = array_merge( $all, Quality_Gate::check( $art, (string) $lang, $min, $ai ) );
 		}
 		return $all;
+	}
+
+	private function budget_notice( int $left ): void {
+		$u = Usage::month();
+		Notifier::notice( 'budget_exceeded', sprintf( 'Batas token AI bulan ini tercapai (%s dari %s token). %d video menunggu bulan berikutnya, atau naikkan batas di Pengaturan > AI dan prompt.', number_format_i18n( $u['in'] + $u['out'] ), number_format_i18n( Usage::budget() ), $left ), $u );
 	}
 
 	/* ---------- Complete missing languages ---------- */
@@ -391,7 +538,11 @@ class Pipeline {
 				Logger::info( 'complete_start', 'Melengkapi bahasa (' . implode( ', ', $targets ) . ') untuk ' . ( '' === $only ? count( $rows ) . ' video' : "video {$only}" ) . '.' );
 				Progress::merge( [ 'total' => count( $rows ), 'message' => $rows ? 'Melengkapi bahasa yang belum ada...' : 'Semua video sudah punya bahasa target.' ] );
 
-				foreach ( $rows as $i => $row ) {
+				foreach ( array_values( $rows ) as $i => $row ) {
+					if ( Usage::exceeded() ) {
+						$this->budget_notice( count( $rows ) - $i );
+						break;
+					}
 					Lock::touch();
 					Progress::merge( [ 'processed' => $i, 'message' => 'Melengkapi bahasa: ' . ( $row['title'] ?: $row['video_id'] ) ] );
 					$status           = $this->complete_one( $row, $targets );
@@ -418,7 +569,7 @@ class Pipeline {
 
 		$step = 'provider';
 		try {
-			$row = $this->row( $vid ) ?? $row; // Full row (transcript, payload, tokens) only for videos being processed.
+			$row      = $this->with_details( $this->row( $vid ) ?? $row ); // Full row (transcript, payload, tokens) only for videos being processed.
 			$provider = Provider_Factory::make();
 
 			// The transcript stays the reference (fetched if missing and Supadata is enabled).
@@ -437,7 +588,7 @@ class Pipeline {
 
 			$step = 'generate_ai';
 			$min  = Settings::min_words();
-			[ $articles, $usage, $model ] = $this->generate( $provider, $row, $transcript, $min, $missing, $source );
+			[ $articles, $usage, $model, , $failed ] = $this->write( $provider, $row, $transcript, $min, $missing, $source );
 
 			$step = 'quality_gate';
 			$soft = $this->problems( $articles, $min );
@@ -448,13 +599,14 @@ class Pipeline {
 				Publisher::stamp_model( (int) $pid, $model );
 			}
 
+			$notes = array_merge( $soft, $res['warnings'], $failed ? [ 'Bahasa gagal dibuat: ' . strtoupper( implode( ', ', array_keys( $failed ) ) ) ] : [] );
 			$this->update(
 				$id,
 				[
-					'tokens_in'     => (int) $row['tokens_in'] + $usage['in'],
-					'tokens_out'    => (int) $row['tokens_out'] + $usage['out'],
-					'model'         => substr( $model, 0, 100 ),
-					'error'         => ( $soft || $res['warnings'] ) ? mb_substr( implode( '; ', array_merge( $soft, $res['warnings'] ) ), 0, 900 ) : null,
+					'tokens_in'  => (int) $row['tokens_in'] + $usage['in'],
+					'tokens_out' => (int) $row['tokens_out'] + $usage['out'],
+					'model'      => substr( $model, 0, 100 ),
+					'error'      => $notes ? mb_substr( implode( '; ', $notes ), 0, 900 ) : null,
 				] + Languages::db_columns( $res['posts'] )
 			);
 
@@ -473,19 +625,134 @@ class Pipeline {
 		}
 	}
 
+	/* ---------- Refresh articles written with an older prompt ---------- */
+
+	/**
+	 * Rewrite published AI articles whose prompt version is older than Prompt::VERSION, in place.
+	 *
+	 * @param string $only A specific video ID, or empty for the oldest outdated videos (max videos per run).
+	 * @return array<string,int> stats: refreshed, skipped, failed.
+	 */
+	public function run_refresh( string $only = '' ): array {
+		[ $stats ] = $this->locked(
+			'refresh',
+			false,
+			$only,
+			function ( array &$stats ) use ( $only ): bool {
+				$rows = '' !== $only ? array_filter( [ $this->row( $only ) ] ) : self::outdated( max( 1, (int) Settings::get( 'max_videos_per_run' ) ) );
+
+				Logger::info( 'refresh_start', 'Memperbarui ' . ( '' === $only ? count( $rows ) . ' artikel' : "artikel video {$only}" ) . ' ke prompt ' . Prompt::VERSION . '.' );
+				Progress::merge( [ 'total' => count( $rows ), 'message' => $rows ? 'Memperbarui artikel lama...' : 'Semua artikel AI sudah memakai prompt terbaru.' ] );
+
+				foreach ( array_values( $rows ) as $i => $row ) {
+					if ( Usage::exceeded() ) {
+						$this->budget_notice( count( $rows ) - $i );
+						break;
+					}
+					Lock::touch();
+					Progress::merge( [ 'processed' => $i, 'message' => 'Memperbarui: ' . ( $row['title'] ?: $row['video_id'] ) ] );
+					$status           = $this->refresh_one( $row );
+					$stats[ $status ] = ( $stats[ $status ] ?? 0 ) + 1;
+					Progress::merge( [ 'processed' => $i + 1, 'stats' => $stats ] );
+				}
+				Logger::info( 'refresh_end', 'Memperbarui artikel selesai.', '', $stats );
+				return true;
+			}
+		);
+		return $stats;
+	}
+
+	/** AI-made videos with articles written by an older prompt version (oldest first). */
+	public static function outdated( int $limit ): array {
+		global $wpdb;
+		return (array) $wpdb->get_results( $wpdb->prepare( 'SELECT id, video_id, title, posts_json, post_id_id, post_id_en FROM ' . Db::table( 'videos' ) . " WHERE status IN ('published','scheduled','drafted') AND model <> '' AND prompt_version <> %s ORDER BY id ASC LIMIT %d", Prompt::VERSION, $limit ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
+	}
+
+	public static function outdated_count(): int {
+		global $wpdb;
+		return (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . Db::table( 'videos' ) . " WHERE status IN ('published','scheduled','drafted') AND model <> '' AND prompt_version <> %s", Prompt::VERSION ) ); // phpcs:ignore WordPress.DB.PreparedSQL
+	}
+
+	/** @return string refreshed | skipped | failed */
+	private function refresh_one( array $row ): string {
+		$vid   = (string) $row['video_id'];
+		$id    = (int) $row['id'];
+		$posts = Languages::posts_map( $row );
+		if ( ! $posts ) {
+			return 'skipped';
+		}
+
+		$step = 'transcript';
+		try {
+			$row        = $this->with_details( $this->row( $vid ) ?? $row );
+			$transcript = Transcripts::ensure( $row );
+			if ( '' === $transcript['text'] ) {
+				throw new \RuntimeException( 'Transkrip tidak tersedia (Supadata API key kosong).' );
+			}
+
+			$step     = 'generate_ai';
+			$provider = Provider_Factory::make();
+			$min      = Settings::min_words();
+			$langs    = self::primary_first( self::primary( $transcript['lang'], array_keys( $posts ) ), array_keys( $posts ) );
+			[ $articles, $usage, $model, , $failed ] = $this->write( $provider, $row, $transcript['text'], $min, $langs );
+
+			// A live article is only replaced by a version that passes the gate.
+			$step = 'quality_gate';
+			$good = [];
+			$soft = [];
+			foreach ( $articles as $lang => $art ) {
+				$issues = Quality_Gate::check( $art, (string) $lang, $min );
+				if ( $issues ) {
+					$soft = array_merge( $soft, $issues );
+				} else {
+					$good[ $lang ] = $art;
+				}
+			}
+			if ( ! $good ) {
+				throw new \RuntimeException( 'Semua versi baru gagal quality gate, artikel lama dibiarkan: ' . implode( '; ', $soft ) );
+			}
+
+			$step    = 'publish';
+			$updated = $this->publisher->update_posts( $row, $good, $posts );
+			foreach ( $updated as $pid ) {
+				Publisher::stamp_model( (int) $pid, $model );
+			}
+
+			// The version is only bumped when every language was refreshed, so the rest is retried next time.
+			$complete = count( $updated ) === count( $posts );
+			$notes    = array_merge( $soft, $failed ? [ 'Gagal: ' . strtoupper( implode( ', ', array_keys( $failed ) ) ) ] : [] );
+			$this->update(
+				$id,
+				[
+					'payload'    => wp_json_encode( $articles, JSON_UNESCAPED_UNICODE ),
+					'model'      => substr( $model, 0, 100 ),
+					'tokens_in'  => (int) $row['tokens_in'] + $usage['in'],
+					'tokens_out' => (int) $row['tokens_out'] + $usage['out'],
+					'error'      => $notes ? mb_substr( 'Perbarui artikel sebagian: ' . implode( '; ', $notes ), 0, 900 ) : null,
+				] + ( $complete ? [ 'prompt_version' => Prompt::VERSION ] : [] )
+			);
+			Logger::info( 'article_refreshed', 'Artikel diperbarui ke prompt ' . Prompt::VERSION . ': ' . implode( ', ', array_map( fn( $l, $p ) => strtoupper( $l ) . " #{$p}", array_keys( $updated ), $updated ) ) . '.', $vid );
+			return 'refreshed';
+		} catch ( \Throwable $e ) {
+			// Status and live posts stay unchanged.
+			$this->update( $id, [ 'error' => mb_substr( "Perbarui artikel gagal [{$step}]: " . $e->getMessage(), 0, 500 ) ] );
+			Notifier::error( 'refresh_failed', "Gagal memperbarui artikel pada langkah {$step}: " . $e->getMessage(), Logger::exception_context( $e, [ 'step' => $step ] ), $vid );
+			return 'failed';
+		}
+	}
+
 	/** Source article for completing languages: from the stored payload, or from an existing post. */
 	private function source_article( array $row, array $posts ): ?array {
 		$payload = json_decode( (string) ( $row['payload'] ?? '' ), true );
 		if ( is_array( $payload ) ) {
 			foreach ( array_keys( $posts ) as $lang ) {
 				if ( ! empty( $payload[ $lang ]['content_html'] ) ) {
-					$a = $payload[ $lang ];
-					return [ 'lang' => $lang, 'title' => (string) $a['title'], 'content_html' => (string) $a['content_html'], 'faq' => (array) ( $a['faq'] ?? [] ) ];
+					return self::as_source( (string) $lang, [ 'title' => (string) $payload[ $lang ]['title'], 'content_html' => (string) $payload[ $lang ]['content_html'], 'faq' => (array) ( $payload[ $lang ]['faq'] ?? [] ) ] );
 				}
 			}
 		}
 
-		// Payload was pruned: rebuild from the post (strip the embed, FAQ block, and AI note).
+		// Payload was pruned: rebuild from the post (strip the embed, FAQ, related links, and AI note).
 		foreach ( $posts as $lang => $pid ) {
 			$post = get_post( (int) $pid );
 			if ( ! $post ) {
@@ -493,10 +760,10 @@ class Pipeline {
 			}
 			$html = (string) $post->post_content;
 			$html = preg_replace( '/\[shortsmith_video[^\]]*\]/', '', $html ) ?? $html;
-			$html = preg_replace( '#<section class="shortsmith-faq">.*?</section>#s', '', $html ) ?? $html;
+			$html = preg_replace( '#<section class="shortsmith-(faq|related)">.*?</section>#s', '', $html ) ?? $html;
 			$html = preg_replace( '#<p class="shortsmith-ai-note">.*?</p>#s', '', $html ) ?? $html;
 			$faq  = json_decode( (string) get_post_meta( (int) $pid, '_shortsmith_faq', true ), true );
-			return [ 'lang' => $lang, 'title' => (string) $post->post_title, 'content_html' => trim( $html ), 'faq' => is_array( $faq ) ? $faq : [] ];
+			return self::as_source( (string) $lang, [ 'title' => (string) $post->post_title, 'content_html' => trim( $html ), 'faq' => is_array( $faq ) ? $faq : [] ] );
 		}
 		return null;
 	}
@@ -509,7 +776,7 @@ class Pipeline {
 		}
 	}
 
-	private function summary( array $stats, bool $dry ): void {
+	private function summary( array $stats, bool $dry, bool $continues = false ): void {
 		if ( ! $stats ) {
 			return;
 		}
@@ -517,7 +784,8 @@ class Pipeline {
 		foreach ( $stats as $status => $n ) {
 			$lines[] = "- {$status}: {$n}";
 		}
-		Notifier::notice( 'run_summary', ( $dry ? "Ringkasan dry-run:\n" : "Ringkasan run:\n" ) . implode( "\n", $lines ), $stats );
+		$head = $dry ? 'Ringkasan dry-run' : 'Ringkasan run';
+		Notifier::notice( 'run_summary', $head . ( $continues ? ' (sebagian, sisa antrean dilanjutkan otomatis)' : '' ) . ":\n" . implode( "\n", $lines ), $stats );
 	}
 
 	private function heartbeat(): void {

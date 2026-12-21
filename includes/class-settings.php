@@ -54,8 +54,9 @@ class Settings {
 			'openai_api_key'      => [ 'section' => 'ai', 'type' => 'secret', 'default' => '', 'label' => 'OpenAI-compatible: API key' ],
 			'openai_model'        => [ 'section' => 'ai', 'type' => 'model', 'default' => 'gpt-4o-mini', 'label' => 'OpenAI-compatible: model', 'help' => 'Klik "Ambil daftar model" untuk memilih dari API, atau ketik nama model manual.' ],
 			'min_words'           => [ 'section' => 'ai', 'type' => 'number', 'default' => 600, 'min' => self::SEO_MIN_WORDS, 'max' => 3000, 'label' => 'Standar panjang minimum (kata per artikel)', 'help' => 'Minimal 300 kata agar layak SEO. AI diminta menulis sampai batas ini (1 percobaan ulang otomatis bila kurang). Artikel yang tetap di bawah batas dibuat sebagai draft.' ],
-			'glossary'            => [ 'section' => 'ai', 'type' => 'textarea', 'default' => '', 'label' => 'Glosarium istilah', 'help' => 'Satu istilah per baris, mis. "Laravel", "Cloudflare Turnstile". Membantu AI menulis nama produk dengan benar.' ],
+			'glossary'            => [ 'section' => 'ai', 'type' => 'textarea', 'default' => '', 'label' => 'Glosarium istilah', 'help' => 'Satu istilah per baris, mis. "Laravel", "Cloudflare Turnstile". Awali dengan kode bahasa dalam kurung siku agar hanya berlaku untuk bahasa itu, mis. "[en] Form validation" atau "[id] Validasi formulir".' ],
 			'prompt_style'        => [ 'section' => 'ai', 'type' => 'textarea', 'default' => '', 'label' => 'Gaya penulisan tambahan', 'help' => 'Ditambahkan ke prompt, mis. "gunakan sapaan kamu, nada santai".' ],
+			'monthly_token_budget' => [ 'section' => 'ai', 'type' => 'number', 'default' => 0, 'min' => 0, 'max' => 1000000000, 'label' => 'Batas token AI per bulan (0 = tanpa batas)', 'help' => 'Total token masuk + keluar semua panggilan AI bulan ini. Jika tercapai, video yang butuh AI menunggu sampai bulan berikutnya (status tetap pending) dan email dikirim.' ],
 
 			// Publish.
 			'enabled'             => [ 'section' => 'publish', 'type' => 'bool', 'default' => 1, 'label' => 'Aktifkan cron mingguan' ],
@@ -101,6 +102,7 @@ class Settings {
 			'openai_model'    => 'ai_enabled=1&provider=openai',
 			'glossary'        => 'ai_enabled=1',
 			'prompt_style'    => 'ai_enabled=1',
+			'monthly_token_budget' => 'ai_enabled=1',
 		];
 		foreach ( [ 'smtp_host', 'smtp_port', 'smtp_secure', 'smtp_user', 'smtp_pass', 'smtp_from', 'smtp_from_name' ] as $k ) {
 			$show_if[ $k ] = 'smtp_enabled=1';

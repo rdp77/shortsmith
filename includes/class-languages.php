@@ -101,15 +101,38 @@ class Languages {
 		return $iso;
 	}
 
-	public static function faq_heading( string $code ): string {
-		return [ 'id' => 'Pertanyaan yang sering diajukan', 'ms' => 'Soalan lazim' ][ $code ] ?? 'Frequently asked questions';
+	/**
+	 * Fixed text that appears inside published articles, per language. Unknown languages fall back to English.
+	 * note: %s = link to the video (its text is the "video" label).
+	 */
+	const LABELS = [
+		'id' => [ 'faq' => 'Pertanyaan yang sering diajukan', 'video' => 'video ini', 'note' => 'Artikel ini dibuat dengan bantuan AI dari %s.', 'play' => 'Putar video', 'related' => 'Baca juga' ],
+		'en' => [ 'faq' => 'Frequently asked questions', 'video' => 'this video', 'note' => 'This article was created with AI assistance from %s.', 'play' => 'Play video', 'related' => 'Related articles' ],
+		'ms' => [ 'faq' => 'Soalan lazim', 'video' => 'video ini', 'note' => 'Artikel ini dihasilkan dengan bantuan AI daripada %s.', 'play' => 'Main video', 'related' => 'Baca juga' ],
+		'ar' => [ 'faq' => 'الأسئلة الشائعة', 'video' => 'هذا الفيديو', 'note' => 'كُتبت هذه المقالة بمساعدة الذكاء الاصطناعي استنادًا إلى %s.', 'play' => 'تشغيل الفيديو', 'related' => 'مقالات ذات صلة' ],
+		'zh' => [ 'faq' => '常见问题', 'video' => '此视频', 'note' => '本文在 AI 的协助下根据%s撰写。', 'play' => '播放视频', 'related' => '相关文章' ],
+		'ja' => [ 'faq' => 'よくある質問', 'video' => 'この動画', 'note' => 'この記事は%sをもとに AI の支援を受けて作成されました。', 'play' => '動画を再生', 'related' => '関連記事' ],
+		'ko' => [ 'faq' => '자주 묻는 질문', 'video' => '이 영상', 'note' => '이 글은 %s을(를) 바탕으로 AI의 도움을 받아 작성되었습니다.', 'play' => '동영상 재생', 'related' => '관련 글' ],
+		'es' => [ 'faq' => 'Preguntas frecuentes', 'video' => 'este video', 'note' => 'Este artículo se creó con ayuda de IA a partir de %s.', 'play' => 'Reproducir video', 'related' => 'Artículos relacionados' ],
+		'fr' => [ 'faq' => 'Questions fréquentes', 'video' => 'cette vidéo', 'note' => "Cet article a été rédigé avec l'aide de l'IA à partir de %s.", 'play' => 'Lire la vidéo', 'related' => 'Articles similaires' ],
+		'de' => [ 'faq' => 'Häufig gestellte Fragen', 'video' => 'diesem Video', 'note' => 'Dieser Artikel wurde mit KI-Unterstützung auf Basis von %s erstellt.', 'play' => 'Video abspielen', 'related' => 'Ähnliche Artikel' ],
+		'pt' => [ 'faq' => 'Perguntas frequentes', 'video' => 'este vídeo', 'note' => 'Este artigo foi criado com a ajuda de IA a partir de %s.', 'play' => 'Reproduzir vídeo', 'related' => 'Artigos relacionados' ],
+		'ru' => [ 'faq' => 'Часто задаваемые вопросы', 'video' => 'этого видео', 'note' => 'Эта статья создана с помощью ИИ на основе %s.', 'play' => 'Воспроизвести видео', 'related' => 'Похожие статьи' ],
+		'hi' => [ 'faq' => 'अक्सर पूछे जाने वाले प्रश्न', 'video' => 'इस वीडियो', 'note' => 'यह लेख %s के आधार पर AI की सहायता से बनाया गया है।', 'play' => 'वीडियो चलाएँ', 'related' => 'संबंधित लेख' ],
+		'tr' => [ 'faq' => 'Sıkça sorulan sorular', 'video' => 'bu video', 'note' => 'Bu makale %s temel alınarak yapay zekâ desteğiyle hazırlandı.', 'play' => 'Videoyu oynat', 'related' => 'İlgili yazılar' ],
+		'th' => [ 'faq' => 'คำถามที่พบบ่อย', 'video' => 'วิดีโอนี้', 'note' => 'บทความนี้สร้างขึ้นด้วยความช่วยเหลือของ AI จาก%s', 'play' => 'เล่นวิดีโอ', 'related' => 'บทความที่เกี่ยวข้อง' ],
+		'vi' => [ 'faq' => 'Câu hỏi thường gặp', 'video' => 'video này', 'note' => 'Bài viết này được tạo với sự hỗ trợ của AI từ %s.', 'play' => 'Phát video', 'related' => 'Bài viết liên quan' ],
+		'nl' => [ 'faq' => 'Veelgestelde vragen', 'video' => 'deze video', 'note' => 'Dit artikel is met hulp van AI gemaakt op basis van %s.', 'play' => 'Video afspelen', 'related' => 'Gerelateerde artikelen' ],
+		'it' => [ 'faq' => 'Domande frequenti', 'video' => 'questo video', 'note' => "Questo articolo è stato creato con l'aiuto dell'IA a partire da %s.", 'play' => 'Riproduci video', 'related' => 'Articoli correlati' ],
+	];
+
+	/** @param string $key faq | video | note | play | related */
+	public static function label( string $code, string $key ): string {
+		return self::LABELS[ $code ][ $key ] ?? self::LABELS['en'][ $key ];
 	}
 
-	public static function video_word( string $code ): string {
-		return 'id' === $code ? 'video ini' : 'this video';
-	}
-
+	/** AI disclosure sentence. $link is trusted HTML (already escaped by the caller). */
 	public static function ai_note( string $code, string $link ): string {
-		return 'id' === $code ? "Artikel ini dibuat dengan bantuan AI dari {$link}." : "This article was created with AI assistance from {$link}.";
+		return sprintf( esc_html( self::label( $code, 'note' ) ), $link );
 	}
 }

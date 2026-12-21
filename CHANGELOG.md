@@ -2,6 +2,36 @@
 
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
+## [0.7.0] - 2026-12-21
+
+### Added
+- **Prompt 3.0 (SEO).** Tiap artikel punya focus keyword (di judul, kalimat pertama, minimal satu `<h2>`, meta description, dan penutup), judul 50-65 karakter, slug 3-6 kata, meta description 120-155 karakter. Hierarki wajib: paragraf pembuka tanpa heading, 4-6 bagian `<h2>` (120-250 kata), `<h3>` hanya di dalam `<h2>`, `<h2>` penutup berisi langkah lanjut.
+- **Pengembangan isi.** Transkrip Shorts yang pendek boleh dikembangkan dengan pengetahuan umum yang akurat dan masih satu topik (definisi, latar belakang, langkah rinci, kesalahan umum, contoh), supaya panjang minimum tercapai tanpa pengisi. Mengarang angka, harga, versi, kutipan, atau klaim tentang isi video tetap dilarang.
+- Deskripsi dan tag video dari YouTube Data API disimpan (migrasi `2026_12_21_000007_add_video_description_and_tags`) dan dikirim ke AI sebagai konteks. Video lama mengambilnya sekali saat diproses.
+- **Meta SEO** ditulis ke Yoast (`_yoast_wpseo_metadesc`, `_yoast_wpseo_focuskw`) dan Rank Math (`rank_math_description`, `rank_math_focus_keyword`).
+- **Schema VideoObject** (tanggal upload, durasi, thumbnail, embed) di samping FAQPage, juga lewat Yoast dan Rank Math. `hreflang="x-default"` saat tanpa Polylang.
+- **Tautan internal "Baca juga"**: maksimal 3 artikel Shortsmith terbit dalam bahasa yang sama, utamakan tag yang sama.
+- **Perbarui artikel lama ke prompt terbaru** (kartu Job dan per video): menulis ulang judul, isi, ringkasan, FAQ, dan meta SEO di tempat. Slug, status, tanggal, kategori, tag, dan tautan terjemahan tidak berubah. Versi baru hanya dipakai bila lolos quality gate.
+- **Batas token AI per bulan** (tab AI, 0 = tanpa batas). Pemakaian token bulan ini tampil di kartu Job.
+- Glosarium per bahasa: baris berawalan `[en]`, `[id]`, dst hanya berlaku untuk bahasa itu.
+- Teks tetap di artikel (judul FAQ, "Baca juga", catatan AI, label tombol putar video) untuk 18 bahasa.
+
+### Changed
+- **Satu panggilan AI per bahasa.** Bahasa pertama (bahasa transkrip bila termasuk target) ditulis dari transkrip, bahasa lain diadaptasi darinya. Output tidak lagi terpotong di banyak bahasa, dan perbaikan satu bahasa tidak menulis ulang semuanya. Bahasa tambahan yang gagal tidak menggagalkan video: video terbit dengan bahasa yang berhasil, sisanya bisa dilengkapi.
+- Penulisan ulang otomatis kini memperbaiki draf sebelumnya (dikirim ke AI), bukan menulis dari nol.
+- **Quality gate**: cek focus keyword di judul dan pembuka, isi wajib diawali paragraf, `<h4>`-`<h6>` ditolak. Jumlah kata untuk bahasa tanpa spasi (zh, ja, th) dihitung dari karakter. Bahasa isi dicek lewat aksara untuk ar, zh, ja, ko, th, ru, hi, dan dicek bukan bahasa Inggris untuk bahasa Latin lain.
+- Video baru dicari lewat playlist upload (50 terbaru, YouTube Data API). RSS (maks 15) hanya cadangan. Tombol **Tes YouTube** ikut memakai playlist upload.
+- Respons AI memakai `response_format: json_schema` (strict), turun ke `json_object` lalu teks biasa bila server tidak mendukung.
+- Antrean panjang dipecah: setelah 120 detik dalam satu request, sisa video dilanjutkan di request latar belakang berikutnya (WP-CLI tetap sekali jalan).
+- Deteksi judul mirip mengabaikan seri: judul dengan angka berbeda ("bagian 3" dan "bagian 4") bukan duplikat.
+- Meta description dipotong di batas kata, bukan di tengah kata.
+- `Faq_Schema` menjadi `Schema` (FAQPage dan VideoObject).
+
+### Fixed
+- Output AI yang terpotong karena batas token model kini dilaporkan dengan jelas (sebelumnya "bukan JSON valid").
+- Error HTTP 429 (rate limit atau kuota) tidak lagi menghabiskan jatah 3 percobaan video.
+- Artikel bahasa selain ID/EN tidak lagi memakai teks Inggris untuk judul FAQ dan catatan AI, dan tombol putar video tidak lagi selalu berlabel Indonesia.
+
 ## [0.6.1] - 2026-12-21
 
 ### Fixed

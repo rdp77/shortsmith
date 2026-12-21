@@ -11,12 +11,32 @@ class Quality_Gate {
 
 	const REFUSAL = '/(as an ai|sebagai (sebuah )?(model )?ai\b|i (cannot|can\'t|am unable to) (help|assist|access|watch|view)|maaf,? saya tidak (dapat|bisa)|lorem ipsum|\[(insert|isi|todo|placeholder)[^\]]*\]|\bTODO\b)/iu';
 
-	/** @return string[] list of failure reasons (empty = pass). */
-	/** @param bool $strict AI mode: 3-5 FAQ items and heading structure required. Non-AI mode: relaxed. */
+	/** Languages written without spaces between words: characters per English-equivalent word. */
+	const CHARS_PER_WORD = [ 'zh' => 2, 'ja' => 2, 'th' => 5 ];
+	const NO_SPACE_CHARS = '[\p{Han}\p{Hiragana}\p{Katakana}\p{Thai}]';
+
+	/** Languages with their own script: most letters must be in that script. */
+	const SCRIPTS = [
+		'ar' => '\p{Arabic}',
+		'zh' => '\p{Han}',
+		'ja' => '[\p{Han}\p{Hiragana}\p{Katakana}]',
+		'ko' => '\p{Hangul}',
+		'th' => '\p{Thai}',
+		'ru' => '\p{Cyrillic}',
+		'hi' => '\p{Devanagari}',
+	];
+
+	/** Characters from the start of the body where the focus keyword must appear (about the first 130 words). */
+	const INTRO_CHARS = 800;
+
+	/**
+	 * @param bool $strict AI mode: 3-5 FAQ items, heading structure, and focus keyword required. Non-AI mode: relaxed.
+	 * @return string[] list of failure reasons (empty = pass).
+	 */
 	public static function check( array $a, string $lang, int $min_words, bool $strict = true ): array {
 		$fail  = [];
 		$text  = self::plain( (string) ( $a['content_html'] ?? '' ) );
-		$words = self::word_count( $text );
+		$words = self::word_count( $text, $lang );
 
 		if ( $words < $min_words ) {
 			$fail[] = "[{$lang}] isi hanya {$words} kata (minimal {$min_words})";
@@ -30,6 +50,9 @@ class Quality_Gate {
 		if ( $strict ) {
 			foreach ( self::structure( (string) ( $a['content_html'] ?? '' ), $min_words >= 200 ? 3 : 2 ) as $issue ) {
 				$fail[] = "[{$lang}] struktur: {$issue}";
+			}
+			foreach ( self::keyword( (string) ( $a['focus_keyword'] ?? '' ), (string) ( $a['title'] ?? '' ), $text ) as $issue ) {
+				$fail[] = "[{$lang}] SEO: {$issue}";
 			}
 		}
 
@@ -54,7 +77,34 @@ class Quality_Gate {
 	}
 
 	/**
-	 * Check the heading structure of the article body. The article title is the theme's H1, so the body may only use H2/H3.
+	 * Focus keyword placement: in the title and in the opening of the body.
+	 *
+	 * @return string[]
+	 */
+	public static function keyword( string $keyword, string $title, string $text ): array {
+		$kw = self::fold( $keyword );
+		if ( '' === $kw ) {
+			return [ 'focus keyword kosong' ];
+		}
+		$issues = [];
+		if ( ! str_contains( self::fold( $title ), $kw ) ) {
+			$issues[] = "focus keyword \"{$keyword}\" tidak ada di judul";
+		}
+		if ( ! str_contains( self::fold( mb_substr( $text, 0, self::INTRO_CHARS ) ), $kw ) ) {
+			$issues[] = "focus keyword \"{$keyword}\" tidak ada di paragraf pembuka";
+		}
+		return $issues;
+	}
+
+	/** Lowercase, punctuation as spaces, single spaces: so "Laravel-12" matches "laravel 12". */
+	private static function fold( string $s ): string {
+		$s = preg_replace( '/[^\p{L}\p{N}\p{M}]+/u', ' ', mb_strtolower( $s ) ) ?? $s;
+		return trim( $s );
+	}
+
+	/**
+	 * Check the heading structure of the article body. The article title is the theme's H1, so the body
+	 * opens with a paragraph and uses only H2 sections with optional H3 subsections.
 	 *
 	 * @return string[] list of problems (empty = fine).
 	 */
@@ -62,6 +112,9 @@ class Quality_Gate {
 		$issues = [];
 		if ( preg_match( '/<h1[\s>]/i', $html ) ) {
 			$issues[] = 'mengandung <h1> (judul sudah H1 dari tema)';
+		}
+		if ( '' !== trim( $html ) && ! preg_match( '/^\s*<p[\s>]/i', $html ) ) {
+			$issues[] = 'isi harus diawali paragraf pembuka, bukan heading atau daftar';
 		}
 
 		preg_match_all( '/<h([1-6])[^>]*>(.*?)<\/h\1>/is', $html, $m, PREG_SET_ORDER );
@@ -79,6 +132,9 @@ class Quality_Gate {
 			}
 			if ( 3 === $level && 0 === $h2 ) {
 				$issues[] = '<h3> muncul sebelum <h2> pertama';
+			}
+			if ( $level > 3 ) {
+				$issues[] = 'memakai <h4>-<h6> (hanya <h2> dan <h3>)';
 			}
 			if ( mb_strlen( $text ) > 100 ) {
 				$issues[] = 'heading lebih dari 100 karakter';
@@ -100,12 +156,32 @@ class Quality_Gate {
 		return trim( html_entity_decode( strip_tags( str_replace( '<', ' <', $html ) ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
 	}
 
-	public static function word_count( string $text ): int {
+	/**
+	 * Word count. For languages without spaces (zh, ja, th) characters are converted to English-equivalent
+	 * words, otherwise every such article would count as a handful of "words" and always fail the minimum.
+	 */
+	public static function word_count( string $text, string $lang = '' ): int {
+		$ratio = self::CHARS_PER_WORD[ $lang ] ?? 0;
+		$extra = 0;
+		if ( $ratio ) {
+			$extra = intdiv( (int) preg_match_all( '/' . self::NO_SPACE_CHARS . '/u', $text ), $ratio );
+			$text  = preg_replace( '/' . self::NO_SPACE_CHARS . '+/u', ' ', $text ) ?? $text;
+			return $extra + (int) preg_match_all( '/[\p{L}\p{N}]+/u', $text );
+		}
 		$parts = preg_split( '/\s+/u', trim( $text ), -1, PREG_SPLIT_NO_EMPTY );
 		return $parts ? count( $parts ) : 0;
 	}
 
 	public static function language_matches( string $text, string $lang ): bool {
+		if ( isset( self::SCRIPTS[ $lang ] ) ) {
+			$letters = (int) preg_match_all( '/\p{L}/u', $text );
+			$script  = (int) preg_match_all( '/' . self::SCRIPTS[ $lang ] . '/u', $text );
+			if ( 'ja' === $lang && 0 === (int) preg_match_all( '/[\p{Hiragana}\p{Katakana}]/u', $text ) ) {
+				return false; // Han only = Chinese, not Japanese.
+			}
+			return $letters > 0 && $script / $letters >= 0.5;
+		}
+
 		$tokens = preg_split( '/[^\p{L}]+/u', mb_strtolower( $text ), -1, PREG_SPLIT_NO_EMPTY ) ?: [];
 		$id     = 0;
 		$en     = 0;
@@ -117,9 +193,16 @@ class Quality_Gate {
 			}
 		}
 
-		if ( 'id' !== $lang && 'en' !== $lang ) {
-			return true; // No stopword list for other languages.
+		if ( 'id' === $lang || 'en' === $lang ) {
+			return 'id' === $lang ? $id > $en : $en > $id;
 		}
-		return 'id' === $lang ? $id > $en : $en > $id;
+
+		// Other Latin-script languages: the usual failure is the model answering in English (or Indonesian).
+		// Natural text in these languages has well under 8% of these stopwords. Malay shares Indonesian stopwords.
+		$n = max( 1, count( $tokens ) );
+		if ( $en / $n > 0.08 ) {
+			return false;
+		}
+		return 'ms' === $lang || $id / $n <= 0.08;
 	}
 }

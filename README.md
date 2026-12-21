@@ -57,13 +57,25 @@ Set the **heartbeat URL** to an external monitor (e.g. an UptimeRobot heartbeat)
 
 ## Article structure
 
-AI mode produces: an opening paragraph without a heading, 3-5 descriptive `<h2>` sections, a conclusion, a 3-5 item FAQ, and the minimum length from the settings. The quality gate checks length, headings, FAQ, and language. If anything fails, the AI is asked to rewrite once before the article is either published or saved as a draft.
+AI mode (prompt 3.0) produces, per language:
+
+- **SEO fields:** a focus keyword (2-4 words), a 50-65 character title with the keyword, a 3-6 word slug, a 120-155 character meta description, a 2-3 sentence summary, and 3-5 tags. The meta description and focus keyword are also written to Yoast (`_yoast_wpseo_metadesc`, `_yoast_wpseo_focuskw`) and Rank Math (`rank_math_description`, `rank_math_focus_keyword`).
+- **Hierarchy:** an opening paragraph without a heading (keyword in the first sentence), 4-6 descriptive `<h2>` sections of 120-250 words, `<h3>` only inside an `<h2>` section, no `<h1>` or `<h4>`-`<h6>`, and a closing `<h2>` with next steps. Then the FAQ (`<h2>` + one `<h3>` per question), related articles, and the AI note.
+- **Length:** at least the minimum from the settings (default 600 words, never below 300). Shorts transcripts are short, so the AI may **expand the topic** with accurate general knowledge (definitions, background, steps, pitfalls, examples) that stays on the video's topic. Inventing specific numbers, prices, versions, quotes, or claims about what the video said is forbidden. The video description and tags (YouTube Data API) are sent as extra context.
+- **Internal links:** up to 3 published Shortsmith articles in the same language, preferring shared tags.
+- **Schema:** FAQPage and VideoObject (upload date and duration from the video), injected into Yoast / Rank Math when active, and `hreflang` with `x-default` when Polylang is not used.
+
+The quality gate checks length (languages without spaces such as zh, ja, th are converted to words), the heading hierarchy, focus keyword placement in the title and opening, FAQ count, meta description, and the article language (stopwords for id/en, script for ar/zh/ja/ko/th/ru/hi, an English check for other Latin-script languages). If anything fails, the AI revises its own draft once before the article is either published or saved as a draft.
+
+Each language is a separate AI call: the first language (the transcript's language, if it is a target) is written from the transcript, the others are adaptations of it. A long article in many languages can no longer be cut off, and a failed extra language does not stop the video: it is published with the languages that succeeded, and the rest can be completed with **Buat bahasa yang belum ada** (Create missing languages).
+
+**Perbarui artikel lama ke prompt 3.0** (Update old articles, Job card) and **Perbarui ke prompt 3.0** (per video) rewrite the title, content, excerpt, FAQ, and SEO meta of existing AI articles in place. Slug, status, date, category, tags, and translation links stay unchanged, and a language is only replaced when its new version passes the quality gate.
 
 ## Flow
 
 ```mermaid
 flowchart TD
-    A["Weekly scheduler (site timezone)<br/>or Process now / WP-CLI"] --> B["Fetch channel RSS"]
+    A["Weekly scheduler (site timezone)<br/>or Process now / WP-CLI"] --> B["Fetch 50 latest uploads<br/>(YouTube Data API, RSS fallback)"]
     B --> C{"New video?"}
     C -- Yes --> D{"Short? (≤ 180 s)"}
     D -- No --> SK["Status: skipped"]
@@ -76,7 +88,7 @@ flowchart TD
     TC -- Yes --> NT["Status: needs_transcript + email"]
     TC -- No --> G{"AI enabled?"}
 
-    G -- Yes --> AI["2. AI writes article per language + FAQ"]
+    G -- Yes --> AI["2. AI writes the first language from the transcript,<br/>then one call per other language"]
     AI --> QA{"Quality gate"}
     QA -- Fail --> RW["AI rewrites once"]
     RW --> QG
@@ -84,7 +96,7 @@ flowchart TD
     G -- No --> PL["2. Transcript becomes one article<br/>(video language, no FAQ)"]
     PL --> QG
 
-    QG{"3. Quality gate<br/>length, headings, FAQ, language"} --> DUP{"Similar to an<br/>existing post?"}
+    QG{"3. Quality gate<br/>length, hierarchy, keyword, FAQ, language"} --> DUP{"Similar to an<br/>existing post?"}
     DUP -- Yes --> DU["Status: duplicate + email"]
     DUP -- No --> DRY{"Dry-run?"}
     DRY -- Yes --> DR["Status: dryrun (nothing published)"]
@@ -103,19 +115,21 @@ flowchart TD
     WE --> END
 ```
 
-Any unexpected error marks the video `failed` and sends an email; it is retried on the next run (up to 3 attempts). A separate cleanup cron runs daily.
+Any unexpected error marks the video `failed` and sends an email; it is retried on the next run (up to 3 attempts; HTTP 429 rate limits do not use up an attempt). A separate cleanup cron runs daily.
 
-1. The scheduler (weekly, site timezone) fetches the channel RSS.
+Long queues are split: after 120 seconds of work in one web request, the remaining videos continue in a new background request (WP-CLI processes everything at once). An optional **monthly AI token budget** (AI tab) stops AI processing for the rest of the month; the Job card shows this month's token usage.
+
+1. The scheduler (weekly, site timezone) fetches the 50 latest uploads (RSS, limited to 15, is the fallback).
 2. New videos are checked for duration; only Shorts (≤ 180 seconds) continue.
 3. The transcript is fetched via Supadata and stored (required before the next step).
-4. The AI builds the article JSON for ID + EN + FAQ (or, when AI is disabled, the transcript becomes the article directly).
+4. The AI writes one article JSON per target language (or, when AI is disabled, the transcript becomes the article directly).
 5. Quality gate. Pass: published (or scheduled per the daily limit). Fail: draft + email.
 6. Already published videos are checked: deleted/private/title changes are flagged in the log + email.
 7. Every error is emailed immediately. A cleanup cron runs daily.
 
 ## AI providers
 
-All providers use the OpenAI-compatible `/chat/completions` API. The AI only rewrites the Supadata transcript into a human-sounding article (humanizer rules based on [blader/humanizer](https://github.com/blader/humanizer), voice rules based on [article-writing-skills](https://github.com/IrtezaAsadRizvi/article-writing-skills)). It never reads the video itself.
+All providers use the OpenAI-compatible `/chat/completions` API with `response_format: json_schema` (strict), falling back to `json_object` and then plain JSON for servers that do not support it. The AI turns the Supadata transcript into a human-sounding article (humanizer rules based on [blader/humanizer](https://github.com/blader/humanizer), voice rules based on [article-writing-skills](https://github.com/IrtezaAsadRizvi/article-writing-skills)). It never reads the video itself.
 
 | Provider | Base URL | Notes |
 |---|---|---|

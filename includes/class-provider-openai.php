@@ -55,25 +55,36 @@ class Provider_Openai implements Provider {
 	public function generate( array $video, string $transcript, string $feedback = '', array $opts = [] ): array {
 		$langs  = $opts['langs'] ?? [ 'id', 'en' ];
 		$source = $opts['source'] ?? null;
-		$body = [
-			'temperature'     => 0.4,
-			'messages'        => [
+		$body   = [
+			'temperature' => 0.5,
+			'messages'    => [
 				[ 'role' => 'system', 'content' => Prompt::system( $langs, null !== $source ) ],
-				[ 'role' => 'user', 'content' => Prompt::user( $video, $transcript, $feedback, $source ) ],
+				[ 'role' => 'user', 'content' => Prompt::user( $video, $transcript, $feedback, $source, $langs ) ],
 			],
-			'response_format' => [ 'type' => 'json_object' ],
 		];
 
-		try {
-			return $this->request( $body, 180, 3 );
-		} catch ( \RuntimeException $e ) {
-			// Some compatible servers do not support response_format: retry without it.
-			if ( 400 === $e->getCode() && false !== stripos( $e->getMessage(), 'response_format' ) ) {
-				unset( $body['response_format'] );
-				return $this->request( $body, 180, 3 );
+		// Strictest format first. Not every compatible server supports json_schema (or response_format at all):
+		// a 400 on json_schema falls back to json_object, a 400 naming response_format falls back to plain text.
+		$formats = [
+			[ 'type' => 'json_schema', 'json_schema' => [ 'name' => 'articles', 'strict' => true, 'schema' => Prompt::json_schema( $langs ) ] ],
+			[ 'type' => 'json_object' ],
+			null,
+		];
+		foreach ( $formats as $i => $format ) {
+			unset( $body['response_format'] );
+			if ( null !== $format ) {
+				$body['response_format'] = $format;
 			}
-			throw $e;
+			try {
+				return $this->request( $body, 180, 3 );
+			} catch ( \RuntimeException $e ) {
+				$unsupported = 400 === $e->getCode() && ( 0 === $i || false !== stripos( $e->getMessage(), 'response_format' ) );
+				if ( ! $unsupported || null === $format ) {
+					throw $e;
+				}
+			}
 		}
+		throw new \LogicException( 'unreachable' );
 	}
 
 	/** @return array{text:string,usage:array{in:int,out:int},model:string} */
@@ -99,6 +110,17 @@ class Provider_Openai implements Provider {
 			[ $key ]
 		);
 
+		$usage = [
+			'in'  => (int) ( $res['usage']['prompt_tokens'] ?? 0 ),
+			'out' => (int) ( $res['usage']['completion_tokens'] ?? 0 ),
+		];
+		Usage::record( $usage['in'], $usage['out'] ); // Every billed call counts toward the monthly budget, even failed ones below.
+
+		// A cut-off answer is broken JSON; say why instead of "not valid JSON".
+		if ( 'length' === ( $res['choices'][0]['finish_reason'] ?? '' ) ) {
+			throw new \RuntimeException( 'Output AI terpotong karena batas token output model. Pilih model dengan batas output lebih besar atau turunkan standar panjang minimum.' );
+		}
+
 		$text = (string) ( $res['choices'][0]['message']['content'] ?? '' );
 		if ( '' === trim( $text ) ) {
 			throw new \RuntimeException( 'Provider tidak mengembalikan teks.' );
@@ -106,10 +128,7 @@ class Provider_Openai implements Provider {
 
 		return [
 			'text'  => $text,
-			'usage' => [
-				'in'  => (int) ( $res['usage']['prompt_tokens'] ?? 0 ),
-				'out' => (int) ( $res['usage']['completion_tokens'] ?? 0 ),
-			],
+			'usage' => $usage,
 			'model' => (string) ( $res['model'] ?? $model ),
 		];
 	}

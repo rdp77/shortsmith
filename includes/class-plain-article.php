@@ -16,6 +16,7 @@ class Plain_Article {
 
 		return [
 			'title'            => trim( $title ),
+			'focus_keyword'    => '',
 			'slug'             => '',
 			'meta_description' => self::excerpt( $text, 155 ),
 			'summary'          => '',

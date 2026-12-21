@@ -65,11 +65,21 @@ class Duplicate_Detector {
 		$slug = sanitize_title( $slug );
 
 		foreach ( $posts as $post ) {
-			if ( ( '' !== $slug && $post->post_name === $slug ) || self::similarity( $norm, self::normalize( $post->post_title ) ) >= self::SIMILARITY_THRESHOLD ) {
+			if ( ( '' !== $slug && $post->post_name === $slug ) || self::same_title( $norm, self::normalize( $post->post_title ) ) ) {
 				return (int) $post->ID;
 			}
 		}
 		return 0;
+	}
+
+	/**
+	 * Two normalized titles describe the same article. Titles in a series ("Tips Laravel #3" and "#4") are almost
+	 * identical as text, so different numbers always mean different articles.
+	 */
+	public static function same_title( string $a, string $b ): bool {
+		preg_match_all( '/\d+/', $a, $na );
+		preg_match_all( '/\d+/', $b, $nb );
+		return $na[0] === $nb[0] && self::similarity( $a, $b ) >= self::SIMILARITY_THRESHOLD;
 	}
 
 	public static function normalize( string $s ): string {

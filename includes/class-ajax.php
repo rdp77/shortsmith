@@ -91,11 +91,22 @@ class Ajax {
 		}
 		$vid = preg_replace( '/[^A-Za-z0-9_-]/', '', $vid );
 
-		// Same flow as the pipeline: Supadata transcript first, AI only tidies it up.
-		$tr      = Supadata::fetch( $vid, (string) Settings::get( 'supadata_api_key' ), (string) Settings::get( 'supadata_mode' ), (string) Settings::get( 'supadata_lang' ) );
-		$langs   = Languages::targets();
+		// Same flow as the pipeline: Supadata transcript and video description first, then the AI writes the
+		// primary language (the other languages are adaptations of it, so one call is enough for a test).
+		$tr    = Supadata::fetch( $vid, (string) Settings::get( 'supadata_api_key' ), (string) Settings::get( 'supadata_mode' ), (string) Settings::get( 'supadata_lang' ) );
+		$video = [ 'video_id' => $vid, 'title' => $title ];
+		$key   = (string) Settings::get( 'youtube_api_key' );
+		if ( '' !== $key ) {
+			try {
+				$det   = Youtube::fetch_details( [ $vid ], $key )[ $vid ] ?? [];
+				$video = [ 'title' => $title ?: (string) ( $det['title'] ?? '' ), 'description' => (string) ( $det['description'] ?? '' ), 'yt_tags' => (string) ( $det['tags'] ?? '' ) ] + $video;
+			} catch ( \Throwable $e ) {
+				unset( $e ); // Description is optional context for the test.
+			}
+		}
+		$langs   = [ Pipeline::primary( $tr['lang'], Languages::targets() ) ];
 		$t0      = microtime( true );
-		$res     = $provider->generate( [ 'video_id' => $vid, 'title' => $title ], $tr['text'], '', [ 'langs' => $langs ] );
+		$res     = $provider->generate( $video, $tr['text'], '', [ 'langs' => $langs ] );
 		$elapsed = round( microtime( true ) - $t0, 1 );
 		$parsed  = Output_Parser::parse( $res['text'], $langs );
 
@@ -110,7 +121,7 @@ class Ajax {
 		];
 		foreach ( $parsed as $lang => $a ) {
 			$gate    = array_merge( $gate, Quality_Gate::check( $a, (string) $lang, $min, true ) );
-			$lines[] = strtoupper( (string) $lang ) . ': ' . $a['title'] . ' (' . Quality_Gate::word_count( Quality_Gate::plain( $a['content_html'] ) ) . ' kata, ' . count( $a['faq'] ) . ' FAQ)';
+			$lines[] = strtoupper( (string) $lang ) . ': ' . $a['title'] . ' (' . Quality_Gate::word_count( Quality_Gate::plain( $a['content_html'] ), (string) $lang ) . ' kata, ' . count( $a['faq'] ) . ' FAQ, focus keyword: ' . ( $a['focus_keyword'] ?: '-' ) . ')';
 		}
 		$lines[] = $gate ? 'Quality gate: GAGAL (' . implode( '; ', $gate ) . ')' : 'Quality gate: lolos';
 
@@ -139,14 +150,14 @@ class Ajax {
 		}
 
 		try {
-			$feed = Youtube::fetch_feed( $channel );
+			$feed = Youtube::fetch_uploads( $channel, $key );
 			if ( ! $feed ) {
-				self::result( false, 'Feed kosong', [ 'RSS terbaca tapi belum berisi video.' ] );
+				self::result( false, 'Daftar upload kosong', [ 'Playlist upload terbaca tapi belum berisi video publik.' ] );
 			}
 			$recent  = array_slice( array_reverse( $feed ), 0, 5 );
 			$details = Youtube::fetch_details( array_column( $recent, 'video_id' ), $key );
 
-			$lines = [ 'Feed RSS: ' . count( $feed ) . ' video terbaca', 'YouTube Data API: key valid' ];
+			$lines = [ 'Playlist upload: ' . count( $feed ) . ' video terbaru terbaca', 'YouTube Data API: key valid' ];
 			foreach ( $recent as $v ) {
 				$d       = $details[ $v['video_id'] ] ?? null;
 				$lines[] = $d
@@ -362,12 +373,12 @@ class Ajax {
 	// "processing" is included: the button is only active when no live run exists (checked via Lock), so that status must be left over from a dead process.
 	const PROCESSABLE = [ 'pending', 'processing', 'failed', 'needs_transcript', 'dryrun', 'duplicate', 'skipped' ];
 
-	/** @return array{0:string,1:string,2:string[]} [video_id, mode, langs]; mode: ai|plain|complete|'' */
+	/** @return array{0:string,1:string,2:string[]} [video_id, mode, langs]; mode: ai|plain|complete|refresh|'' */
 	private static function target(): array {
 		$vid   = preg_replace( '/[^A-Za-z0-9_-]/', '', sanitize_text_field( wp_unslash( $_POST['video_id'] ?? '' ) ) ); // phpcs:ignore WordPress.Security.NonceVerification
 		$mode  = sanitize_key( wp_unslash( $_POST['mode'] ?? '' ) ); // phpcs:ignore WordPress.Security.NonceVerification
 		$langs = Languages::parse( sanitize_text_field( wp_unslash( $_POST['langs'] ?? '' ) ) ); // phpcs:ignore WordPress.Security.NonceVerification
-		return [ (string) $vid, in_array( $mode, [ 'ai', 'plain', 'complete' ], true ) ? $mode : '', $langs ];
+		return [ (string) $vid, in_array( $mode, [ 'ai', 'plain', 'complete', 'refresh' ], true ) ? $mode : '', $langs ];
 	}
 
 	/** Prepares one video for reprocessing. Returns an error message, or '' when ready. */
@@ -404,6 +415,22 @@ class Ajax {
 		return '';
 	}
 
+	/** Validates a "refresh articles" request. Returns an error message or ''. */
+	private static function check_refresh( string $vid ): string {
+		global $wpdb;
+		if ( '' === $vid ) {
+			return Pipeline::outdated_count() ? '' : 'Semua artikel AI sudah memakai prompt ' . Prompt::VERSION . '.';
+		}
+		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT status, model, posts_json, post_id_id, post_id_en FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', $vid ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
+		if ( ! $row || ! Languages::posts_map( $row ) ) {
+			return 'Video ini belum punya artikel.';
+		}
+		if ( '' === (string) $row['model'] ) {
+			return 'Artikel ini dibuat tanpa AI, tidak ada yang diperbarui.';
+		}
+		return '';
+	}
+
 	public static function handle_run_start(): void {
 		self::guard();
 		if ( Lock::held() ) {
@@ -420,6 +447,16 @@ class Ajax {
 			}
 			Progress::queue( false );
 			Scheduler::run_complete_async( $vid, $langs );
+			wp_send_json_success( [ 'started' => true ] );
+		}
+
+		if ( 'refresh' === $mode ) {
+			$err = self::check_refresh( $vid );
+			if ( '' !== $err ) {
+				wp_send_json_success( [ 'started' => false, 'message' => $err ] );
+			}
+			Progress::queue( false );
+			Scheduler::run_refresh_async( $vid );
 			wp_send_json_success( [ 'started' => true ] );
 		}
 
@@ -452,6 +489,14 @@ class Ajax {
 				wp_send_json_success( [ 'stats' => [], 'message' => $err ] );
 			}
 			wp_send_json_success( [ 'stats' => ( new Pipeline() )->run_complete( $vid, $langs ) ] );
+		}
+
+		if ( 'refresh' === $mode ) {
+			$err = self::check_refresh( $vid );
+			if ( '' !== $err ) {
+				wp_send_json_success( [ 'stats' => [], 'message' => $err ] );
+			}
+			wp_send_json_success( [ 'stats' => ( new Pipeline() )->run_refresh( $vid ) ] );
 		}
 
 		if ( '' !== $vid ) {

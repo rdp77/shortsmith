@@ -13,7 +13,7 @@ function get_option( $key, $default = false ) {
 	return $default;
 }
 
-use Shortsmith\{Youtube, Output_Parser, Quality_Gate, Faq_Schema, Duplicate_Detector, Scheduler, Notifier, Changelog, Supadata, Plain_Article, Polylang_Bridge, Languages, Prompt};
+use Shortsmith\{Youtube, Output_Parser, Quality_Gate, Schema, Pipeline, Duplicate_Detector, Scheduler, Notifier, Changelog, Supadata, Plain_Article, Polylang_Bridge, Languages, Prompt};
 
 $pass = 0;
 $fail = 0;
@@ -83,7 +83,7 @@ throws( 'parser: empty content', fn() => Output_Parser::normalize( [ 'id' => [ '
 $para    = '<p>' . str_repeat( 'Kamu bisa menggunakan fitur ini untuk membuat aplikasi yang lebih aman dan cepat. ', 4 ) . '</p>';
 $flat_id = '<p>' . str_repeat( 'Kamu bisa menggunakan fitur ini untuk membuat aplikasi yang lebih aman dan cepat. ', 12 ) . '</p>';
 $long_id = '<p>Pembuka singkat.</p><h2>Langkah pertama</h2>' . $para . '<h2>Konfigurasi dasar</h2>' . $para . '<h2>Kesimpulan akhir</h2>' . $para;
-$art_id  = [ 'title' => 'Judul', 'meta_description' => 'Meta', 'summary' => 'Ringkasan', 'content_html' => $long_id, 'faq' => array_fill( 0, 3, [ 'q' => 'q', 'a' => 'a' ] ) ];
+$art_id  = [ 'title' => 'Judul fitur aman', 'focus_keyword' => 'fitur', 'meta_description' => 'Meta', 'summary' => 'Ringkasan', 'content_html' => $long_id, 'faq' => array_fill( 0, 3, [ 'q' => 'q', 'a' => 'a' ] ) ];
 t( 'gate: good article passes', Quality_Gate::check( $art_id, 'id', 120 ), [] );
 t( 'gate: wrong language detected', (bool) array_filter( Quality_Gate::check( $art_id, 'en', 120 ), fn( $m ) => str_contains( $m, 'bahasa' ) ), true );
 t( 'gate: too short', (bool) array_filter( Quality_Gate::check( [ 'content_html' => '<p>Pendek saja.</p>' ] + $art_id, 'id', 120 ), fn( $m ) => str_contains( $m, 'kata' ) ), true );
@@ -91,12 +91,12 @@ t( 'gate: fewer than 3 FAQs', (bool) array_filter( Quality_Gate::check( [ 'faq' 
 t( 'gate: model refusal', (bool) array_filter( Quality_Gate::check( [ 'summary' => 'Maaf, saya tidak dapat menonton video ini.' ] + $art_id, 'id', 120 ), fn( $m ) => str_contains( $m, 'penolakan' ) ), true );
 t( 'gate: word count ignores tags', Quality_Gate::word_count( Quality_Gate::plain( '<p>satu</p><p>dua</p>' ) ), 2 );
 
-// ---- Faq_Schema
-$node = Faq_Schema::build( [ [ 'q' => '<b>Apa?</b>', 'a' => 'Ini.' ], [ 'q' => '', 'a' => 'x' ] ] );
+// ---- Schema (FAQ)
+$node = Schema::faq( [ [ 'q' => '<b>Apa?</b>', 'a' => 'Ini.' ], [ 'q' => '', 'a' => 'x' ] ] );
 t( 'schema: type', $node['@type'], 'FAQPage' );
 t( 'schema: empty items dropped and tags stripped', $node['mainEntity'][0]['name'], 'Apa?' );
-t( 'schema: empty yields null', Faq_Schema::build( [] ), null );
-$ld = Faq_Schema::json_ld( [ [ 'q' => 'Q', 'a' => 'A </script><script>alert(1)</script>' ] ] );
+t( 'schema: empty yields null', Schema::faq( [] ), null );
+$ld = Schema::json_ld( Schema::faq( [ [ 'q' => 'Q', 'a' => 'A </script><script>alert(1)</script>' ] ] ) );
 t( 'schema: safe from script close', str_contains( $ld, '</script>' ), false );
 t( 'schema: JSON valid', json_decode( $ld, true )['@context'], 'https://schema.org' );
 
@@ -227,6 +227,53 @@ t( 'log: relative location without server path', str_starts_with( $ctx['location
 // ---- Settings::schema is cached but content is identical
 t( 'settings: schema cache consistent', Shortsmith\Settings::schema() === Shortsmith\Settings::schema(), true );
 t( 'settings: secret keys', in_array( 'youtube_api_key', Shortsmith\Settings::secret_keys(), true ), true );
+
+
+// ---- v0.7: discovery via uploads playlist
+$pl = Youtube::parse_playlist( [ 'items' => [
+	[ 'snippet' => [ 'title' => 'Baru', 'publishedAt' => '2026-12-20T09:00:00Z' ], 'contentDetails' => [ 'videoId' => 'CCCCCCCCCCC', 'videoPublishedAt' => '2026-12-19T08:00:00Z' ] ],
+	[ 'snippet' => [ 'title' => 'Tanpa ID' ], 'contentDetails' => [] ],
+] ] );
+t( 'playlist: entries without a video ID are skipped', count( $pl ), 1 );
+t( 'playlist: video publish date preferred over playlist date', $pl[0]['published'], '2026-12-19 08:00:00' );
+
+// ---- v0.7: languages without spaces, script detection
+t( 'words: Chinese characters converted to words', Quality_Gate::word_count( str_repeat( '这是一个测试', 100 ), 'zh' ), 300 );
+t( 'words: Latin text unchanged without language', Quality_Gate::word_count( 'satu dua tiga' ), 3 );
+t( 'lang: Japanese needs kana', [ Quality_Gate::language_matches( 'これはテストです。日本語の文章。', 'ja' ), Quality_Gate::language_matches( '这是中文文章内容', 'ja' ) ], [ true, false ] );
+t( 'lang: Arabic script', Quality_Gate::language_matches( 'هذا نص عربي للاختبار', 'ar' ), true );
+t( 'lang: English text rejected for Spanish', Quality_Gate::language_matches( 'This is the guide for you and it is on the page with the tools you can use.', 'es' ), false );
+t( 'lang: Spanish text accepted for Spanish', Quality_Gate::language_matches( 'Esta es la guía para configurar el servidor y proteger el formulario de contacto.', 'es' ), true );
+t( 'labels: localized and English fallback', [ Languages::label( 'ja', 'faq' ), Languages::label( 'xx', 'faq' ) ], [ 'よくある質問', 'Frequently asked questions' ] );
+
+// ---- v0.7: SEO and hierarchy checks
+t( 'seo: keyword in title and intro passes', Quality_Gate::keyword( 'Laravel Queue', 'Cara Pakai Laravel Queue', 'Laravel queue membantu menjalankan job.' ), [] );
+t( 'seo: missing keyword reported twice', count( Quality_Gate::keyword( 'Laravel Queue', 'Judul lain', 'Isi lain.' ) ), 2 );
+t( 'seo: punctuation ignored', Quality_Gate::keyword( 'laravel-12', 'Fitur Laravel 12', 'Di Laravel 12 ada fitur baru.' ), [] );
+t( 'seo: empty keyword fails', Quality_Gate::keyword( '', 'T', 'x' ), [ 'focus keyword kosong' ] );
+t( 'heading: body must open with a paragraph', (bool) array_filter( Quality_Gate::structure( '<h2>A</h2><p>x</p><h2>B</h2><h2>C</h2>', 3 ), fn( $m ) => str_contains( $m, 'paragraf pembuka' ) ), true );
+t( 'heading: h4 rejected', (bool) array_filter( Quality_Gate::structure( '<p>x</p><h2>A</h2><h4>Z</h4><h2>B</h2><h2>C</h2>', 3 ), fn( $m ) => str_contains( $m, '<h4>' ) ), true );
+t( 'gate: strict mode needs focus keyword', (bool) array_filter( Quality_Gate::check( [ 'focus_keyword' => '' ] + $art_id, 'id', 120 ), fn( $m ) => str_contains( $m, 'focus keyword' ) ), true );
+t( 'gate: plain mode ignores focus keyword', Quality_Gate::check( [ 'focus_keyword' => '', 'faq' => [] ] + $art_id, 'id', 120, false ), [] );
+t( 'parser: focus keyword kept', Output_Parser::parse( json_encode( [ 'id' => [ 'focus_keyword' => ' kata kunci ' ] + $good ] ), [ 'id' ] )['id']['focus_keyword'], 'kata kunci' );
+
+// ---- v0.7: VideoObject schema
+$vo = Schema::video( [ 'video_id' => 'AAAAAAAAAAA', 'name' => 'Tips', 'description' => '', 'published_at' => '2026-12-01 10:00:00', 'duration' => 45 ] );
+t( 'video schema: required fields', [ $vo['@type'], $vo['uploadDate'], $vo['duration'], $vo['description'] ], [ 'VideoObject', '2026-12-01T10:00:00Z', 'PT45S', 'Tips' ] );
+t( 'video schema: no date = no node', Schema::video( [ 'video_id' => 'A', 'name' => 'T', 'published_at' => '' ] ), null );
+
+// ---- v0.7: duplicate detection ignores series numbers
+t( 'dup: different episode numbers are not duplicates', Duplicate_Detector::same_title( 'tips laravel bagian 3', 'tips laravel bagian 4' ), false );
+t( 'dup: same title is a duplicate', Duplicate_Detector::same_title( 'tips laravel bagian 3', 'tips laravel bagian 3' ), true );
+
+// ---- v0.7: prompt, glossary, primary language
+t( 'prompt: SEO focus keyword and expansion rules', str_contains( $sys, 'focus_keyword' ) && str_contains( $sys, 'KEMBANGKAN' ) && str_contains( $sys, 'DILARANG mengarang' ), true );
+t( 'prompt: json schema has every language and strict article', array_keys( Prompt::json_schema( [ 'id', 'en' ] )['properties'] ) === [ 'id', 'en' ] && in_array( 'focus_keyword', Prompt::json_schema( [ 'id' ] )['properties']['id']['required'], true ), true );
+t( 'glossary: language-tagged lines filtered', Prompt::glossary( "Laravel\n[en] Form validation\n[id] Validasi formulir\n", [ 'id' ] ), "Laravel\nValidasi formulir" );
+t( 'prompt: description included', str_contains( Prompt::user( [ 'video_id' => 'A', 'title' => 'T', 'description' => 'Isi deskripsi' ], 'x' ), '<description>' ), true );
+t( 'primary: transcript language when targeted', Pipeline::primary( 'en-US', [ 'id', 'en' ] ), 'en' );
+t( 'primary: first target otherwise', Pipeline::primary( 'ja', [ 'id', 'en' ] ), 'id' );
+t( 'primary first: order', Pipeline::primary_first( 'en', [ 'id', 'en', 'ms' ] ), [ 'en', 'id', 'ms' ] );
 
 echo "\n{$pass} passed, {$fail} failed\n";
 exit( $fail > 0 ? 1 : 0 );

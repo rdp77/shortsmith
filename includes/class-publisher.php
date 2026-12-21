@@ -139,20 +139,10 @@ class Publisher {
 		$warn = [];
 
 		$args = [
-			'post_type'    => 'post',
-			'post_status'  => $status,
-			'post_title'   => sanitize_text_field( $art['title'] ),
-			'post_name'    => sanitize_title( '' !== $art['slug'] ? $art['slug'] : $art['title'] ),
-			'post_excerpt' => sanitize_text_field( mb_substr( $art['meta_description'], 0, 160 ) ),
-			'post_content' => $this->compose( $art, $vid, $lang_key, ! empty( $s['ai_label'] ) ),
-			'meta_input'   => [
-				'_shortsmith_video_id'       => $vid,
-				'_shortsmith_lang'           => $lang_code,
-				'_shortsmith_faq'            => wp_json_encode( $art['faq'], JSON_UNESCAPED_UNICODE ),
-				'_shortsmith_model'          => '',
-				'_shortsmith_prompt_version' => Prompt::VERSION,
-			],
-		];
+			'post_type'   => 'post',
+			'post_status' => $status,
+			'post_name'   => sanitize_title( '' !== $art['slug'] ? $art['slug'] : $art['title'] ),
+		] + $this->fields( $vid, $art, $lang_code, $lang_key, $tags );
 
 		// Without Polylang: set category and tags directly. With Polylang: assigned after the language is set.
 		if ( ! $pll ) {
@@ -200,21 +190,113 @@ class Publisher {
 		update_post_meta( $post_id, '_shortsmith_model', $model );
 	}
 
-	public function compose( array $art, string $vid, string $lang_key, bool $ai_label ): string {
+	/**
+	 * Rewrite existing posts in place (refresh with a newer prompt). Slug, status, date, category, tags,
+	 * and translation links stay as they are, so URLs and rankings are kept.
+	 *
+	 * @param array<string,array> $articles lang => new article.
+	 * @param array<string,int>   $posts    lang => existing post ID.
+	 * @return array<string,int> lang => updated post ID.
+	 */
+	public function update_posts( array $video, array $articles, array $posts ): array {
+		$vid     = (string) $video['video_id'];
+		$updated = [];
+		foreach ( $articles as $key => $art ) {
+			$pid = (int) ( $posts[ $key ] ?? 0 );
+			if ( $pid <= 0 || ! get_post( $pid ) ) {
+				continue;
+			}
+			$code = (string) get_post_meta( $pid, '_shortsmith_lang', true ) ?: Languages::configured_code( (string) $key );
+			$res  = wp_update_post( wp_slash( [ 'ID' => $pid ] + $this->fields( $vid, $art, $code, (string) $key, $art['tags'] ) ), true );
+			if ( is_wp_error( $res ) ) {
+				throw new \RuntimeException( "Gagal memperbarui post #{$pid}: " . $res->get_error_message() );
+			}
+			$updated[ $key ] = $pid;
+		}
+		return $updated;
+	}
+
+	/** Post fields shared by insert and refresh: title, excerpt, content, and meta (incl. Yoast / Rank Math SEO meta). */
+	private function fields( string $vid, array $art, string $lang_code, string $lang_key, array $tags ): array {
+		$meta_desc = sanitize_text_field( Plain_Article::excerpt( (string) $art['meta_description'], 160 ) );
+		$keyword   = sanitize_text_field( (string) ( $art['focus_keyword'] ?? '' ) );
+
+		$meta = [
+			'_shortsmith_video_id'       => $vid,
+			'_shortsmith_lang'           => $lang_code,
+			'_shortsmith_faq'            => wp_json_encode( $art['faq'], JSON_UNESCAPED_UNICODE ),
+			'_shortsmith_model'          => '',
+			'_shortsmith_prompt_version' => Prompt::VERSION,
+			// Written even when the SEO plugin is inactive: harmless, and ready if it is activated later.
+			'_yoast_wpseo_metadesc'      => $meta_desc,
+			'rank_math_description'      => $meta_desc,
+		];
+		if ( '' !== $keyword ) {
+			$meta += [
+				'_shortsmith_focus_keyword' => $keyword,
+				'_yoast_wpseo_focuskw'      => $keyword,
+				'rank_math_focus_keyword'   => $keyword,
+			];
+		}
+
+		return [
+			'post_title'   => sanitize_text_field( $art['title'] ),
+			'post_excerpt' => $meta_desc,
+			'post_content' => $this->compose( $art, $vid, $lang_key, ! empty( Settings::get( 'ai_label' ) ), $this->related( $vid, $lang_code, $tags ) ),
+			'meta_input'   => $meta,
+		];
+	}
+
+	/**
+	 * Internal links: up to 3 published Shortsmith posts in the same language, preferring shared tags,
+	 * then the latest ones.
+	 *
+	 * @return int[]
+	 */
+	private function related( string $vid, string $lang_code, array $tags ): array {
+		$base = [
+			'post_type'      => 'post',
+			'post_status'    => 'publish',
+			'posts_per_page' => 3,
+			'fields'         => 'ids',
+			'no_found_rows'  => true,
+			'lang'           => '', // Polylang: no automatic language filter, the meta below decides.
+			'meta_query'     => [ // phpcs:ignore WordPress.DB.SlowDBQuery
+				[ 'key' => '_shortsmith_lang', 'value' => $lang_code ],
+				[ 'key' => '_shortsmith_video_id', 'value' => $vid, 'compare' => '!=' ],
+			],
+		];
+		$ids = $tags ? get_posts( $base + [ 'tag_slug__in' => array_map( 'sanitize_title', $tags ) ] ) : [];
+		if ( count( $ids ) < 3 ) {
+			$ids = array_merge( $ids, get_posts( [ 'post__not_in' => $ids ] + $base ) );
+		}
+		return array_slice( array_values( array_unique( array_map( 'intval', $ids ) ) ), 0, 3 );
+	}
+
+	/** @param int[] $related Post IDs for the "related articles" section. */
+	public function compose( array $art, string $vid, string $lang_key, bool $ai_label, array $related = [] ): string {
 		$html  = '' !== trim( (string) $art['summary'] ) ? '<p>' . esc_html( $art['summary'] ) . "</p>\n" : '';
-		$html .= '[shortsmith_video id="' . esc_attr( $vid ) . '"]' . "\n";
+		$html .= '[shortsmith_video id="' . esc_attr( $vid ) . '" lang="' . esc_attr( $lang_key ) . '"]' . "\n";
 		$html .= wp_kses_post( $art['content_html'] ) . "\n";
 
 		if ( $art['faq'] ) {
-			$html .= '<section class="shortsmith-faq"><h2>' . esc_html( Languages::faq_heading( $lang_key ) ) . "</h2>\n";
+			$html .= '<section class="shortsmith-faq"><h2>' . esc_html( Languages::label( $lang_key, 'faq' ) ) . "</h2>\n";
 			foreach ( $art['faq'] as $f ) {
 				$html .= '<h3>' . esc_html( $f['q'] ) . '</h3><p>' . esc_html( $f['a'] ) . "</p>\n";
 			}
 			$html .= "</section>\n";
 		}
 
+		if ( $related ) {
+			$html .= '<section class="shortsmith-related"><h2>' . esc_html( Languages::label( $lang_key, 'related' ) ) . "</h2>\n<ul>\n";
+			foreach ( $related as $pid ) {
+				$html .= '<li><a href="' . esc_url( get_permalink( $pid ) ) . '">' . esc_html( get_the_title( $pid ) ) . "</a></li>\n";
+			}
+			$html .= "</ul></section>\n";
+		}
+
 		if ( $ai_label ) {
-			$link  = '<a href="' . esc_url( Youtube::shorts_url( $vid ) ) . '" rel="noopener">' . esc_html( Languages::video_word( $lang_key ) ) . '</a>';
+			$link  = '<a href="' . esc_url( Youtube::shorts_url( $vid ) ) . '" rel="noopener">' . esc_html( Languages::label( $lang_key, 'video' ) ) . '</a>';
 			$html .= '<p class="shortsmith-ai-note"><em>' . Languages::ai_note( $lang_key, $link ) . "</em></p>\n";
 		}
 		return $html;
