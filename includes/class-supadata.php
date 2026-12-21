@@ -4,9 +4,9 @@ namespace Shortsmith;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Klien Supadata REST API untuk mengubah video YouTube menjadi teks.
- * GET https://api.supadata.ai/v1/transcript (header x-api-key). Respons 200 langsung berisi transkrip,
- * respons 202 berisi jobId yang di-poll lewat /v1/transcript/{jobId}.
+ * Supadata REST API client that turns YouTube videos into text.
+ * GET https://api.supadata.ai/v1/transcript (x-api-key header). A 200 response contains the transcript directly,
+ * a 202 response contains a jobId polled via /v1/transcript/{jobId}.
  */
 class Supadata {
 	const BASE             = 'https://api.supadata.ai/v1';
@@ -55,7 +55,7 @@ class Supadata {
 	}
 
 	/**
-	 * Normalkan respons (content string atau array segmen) menjadi teks bersih. Fungsi murni.
+	 * Normalize the response (content string or segment array) into clean text. Pure function.
 	 *
 	 * @return array{text:string,lang:string,words:int}
 	 * @throws \RuntimeException
@@ -87,7 +87,7 @@ class Supadata {
 		];
 	}
 
-	/** Buang penanda non-ucapan dan rapikan spasi. Fungsi murni. */
+	/** Strip non-speech markers and tidy whitespace. Pure function. */
 	public static function clean( string $text ): string {
 		$text = html_entity_decode( $text, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
 		$text = preg_replace( '/\[(?:music|musik|applause|tepuk tangan|laughter|tertawa)\]/iu', ' ', $text ) ?? $text;

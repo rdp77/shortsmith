@@ -5,7 +5,7 @@ defined( 'ABSPATH' ) || exit;
 
 interface Provider {
 	/**
-	 * Tes koneksi cepat (teks saja, tanpa video): memastikan API key, model, dan endpoint bekerja.
+	 * Quick connection test (text only, no video): confirms the API key, model, and endpoint work.
 	 *
 	 * @return array{reply:string,usage:array{in:int,out:int},model:string}
 	 * @throws \RuntimeException
@@ -13,10 +13,10 @@ interface Provider {
 	public function ping(): array;
 
 	/**
-	 * @param array  $video      Baris video (video_id, title, ...).
-	 * @param string $transcript Transkrip Supadata (sumber isi satu-satunya; boleh kosong hanya di mode melengkapi bahasa).
-	 * @param string $feedback   Catatan perbaikan untuk percobaan ulang (mis. artikel terlalu pendek).
-	 * @param array  $opts       langs: bahasa keluaran; source: artikel sumber (mode melengkapi bahasa).
+	 * @param array  $video      Video row (video_id, title, ...).
+	 * @param string $transcript Supadata transcript (the only content source; may be empty only in complete languages mode).
+	 * @param string $feedback   Revision notes for a retry (e.g. article too short).
+	 * @param array  $opts       langs: output languages; source: source article (complete languages mode).
 	 * @return array{text:string,usage:array{in:int,out:int},model:string}
 	 * @throws \RuntimeException
 	 */

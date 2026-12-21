@@ -3,7 +3,7 @@ namespace Shortsmith;
 
 defined( 'ABSPATH' ) || exit;
 
-/** Output schema FAQPage dan hreflang. Terintegrasi dengan Yoast dan Rank Math jika aktif. */
+/** Outputs FAQPage schema and hreflang. Integrates with Yoast and Rank Math when active. */
 class Seo {
 	public static function boot(): void {
 		add_action( 'wp_head', [ self::class, 'print_head' ], 20 );
@@ -29,7 +29,7 @@ class Seo {
 			return;
 		}
 
-		// FAQ schema: hanya jika Yoast/Rank Math tidak aktif (keduanya disisipi lewat filter, bukan blok ganda).
+		// FAQ schema: only when Yoast/Rank Math is inactive (both get it injected via filter, not a duplicate block).
 		if ( ! self::seo_plugin_active() ) {
 			$json = Faq_Schema::json_ld( self::faq() );
 			if ( '' !== $json ) {
@@ -37,14 +37,14 @@ class Seo {
 			}
 		}
 
-		// hreflang: Polylang mengeluarkannya sendiri.
+		// hreflang: Polylang outputs it itself.
 		if ( function_exists( 'pll_the_languages' ) ) {
 			return;
 		}
 		$id   = get_the_ID();
 		$alts = json_decode( (string) get_post_meta( $id, '_shortsmith_alts', true ), true );
 
-		// Kompatibilitas dengan data lama (v0.4 ke bawah): dua bahasa lewat _shortsmith_alt_post.
+		// Backward compatibility with old data (v0.4 and below): two languages via _shortsmith_alt_post.
 		if ( ! is_array( $alts ) ) {
 			$alt  = (int) get_post_meta( $id, '_shortsmith_alt_post', true );
 			$alts = [];

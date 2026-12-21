@@ -1,6 +1,6 @@
 <?php
 /**
- * Migration 000003: penanda pembersihan data berat (payload_pruned_at) dan indeks status.
+ * Migration 000003: heavy data prune marker (payload_pruned_at) and status index.
  */
 
 return [

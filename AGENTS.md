@@ -12,7 +12,8 @@ Every change must be reusable, maintainable, readable, and no more complex than 
 - **Keep it simple.** No new abstractions, interfaces, or dependencies until they are needed. Short functions, early returns, clear names.
 - **Readable.** Descriptive names for variables and functions. Comments explain *why*, not *what*. Follow the style of the surrounding file (WordPress Coding Standards, `Shortsmith` namespace, `class-*.php` files).
 - **Guard trust boundaries.** Sanitize `$_POST`/`$_GET` input, route AJAX through `Ajax::guard()` (capability + nonce), escape output (`esc_html`, `esc_attr`, `esc_url`), and run SQL through `$wpdb->prepare`.
-- **Database schema changes** go in a new file under `migrations/`, never as direct table edits.
+- **Technical content is in English.** Code comments, docblocks, file headers, identifiers (variables, functions, internal status and step names), log event names, log context keys, test descriptions, commit messages, and developer docs are all written in English. Only text the site admin reads stays Indonesian: UI labels, admin notices, log and error messages, emails, and the AI prompt content.
+- **Database schema changes** go in a new file under `migrations/`, never as direct table edits. Always bump `SHORTSMITH_VERSION` with it: the migrator only runs when the version changes.
 - **After changing code:** run `php tests/run.php` and `graphify update .`.
 
 ## Design (admin UI)

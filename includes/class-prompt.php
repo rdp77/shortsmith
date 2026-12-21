@@ -3,13 +3,13 @@ namespace Shortsmith;
 
 defined( 'ABSPATH' ) || exit;
 
-/** Prompt dibuat terpusat dan berversi (VERSION dicatat di tiap artikel lewat post meta). */
+/** Prompts are centralized and versioned (VERSION is recorded on each article via post meta). */
 class Prompt {
 	const VERSION = '2.0';
 
 	/**
-	 * @param string[] $langs      Kode bahasa keluaran, mis. ['id','en','ms'].
-	 * @param bool     $translate  true = melengkapi bahasa dari artikel sumber (bukan menulis dari nol).
+	 * @param string[] $langs      Output language codes, e.g. ['id','en','ms'].
+	 * @param bool     $translate  true = complete languages from a source article (not writing from scratch).
 	 */
 	public static function system( array $langs = [ 'id', 'en' ], bool $translate = false ): string {
 		$min = Settings::min_words();
@@ -63,7 +63,7 @@ TXT;
 	}
 
 	/**
-	 * @param array|null $source Artikel sumber untuk mode melengkapi bahasa: ['lang','title','content_html','faq'].
+	 * @param array|null $source Source article for complete languages mode: ['lang','title','content_html','faq'].
 	 */
 	public static function user( array $video, string $transcript = '', string $feedback = '', ?array $source = null ): string {
 		$s     = Settings::all();

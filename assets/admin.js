@@ -53,7 +53,7 @@
 	if (form) {
 		$$('.ss-tab').forEach(function (t, i, all) {
 			t.addEventListener('click', function () { showTab(t.dataset.tab); });
-			// Panah kiri/kanan, Home, End: pola tablist standar.
+			// Left/right arrows, Home, End: standard tablist pattern.
 			t.addEventListener('keydown', function (e) {
 				var j = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: all.length - 1 }[e.key];
 				if (j === undefined) { return; }
@@ -80,7 +80,7 @@
 			eye.textContent = 'Lihat';
 			return;
 		}
-		// Nilai tersimpan tidak pernah dicetak di HTML; ambil dari server saat diminta.
+		// Stored values are never printed in the HTML; fetch from the server on demand.
 		if (input.value === '' && eye.dataset.stored === '1') {
 			eye.disabled = true;
 			eye.textContent = 'Memuat...';
@@ -93,7 +93,7 @@
 		reveal();
 	});
 
-	/* ---------- Tombol tes ---------- */
+	/* ---------- Test buttons ---------- */
 	function renderResult(out, res) {
 		out.hidden = false;
 		out.textContent = '';
@@ -144,7 +144,7 @@
 			.then(function () { btn.disabled = false; });
 	});
 
-	/* ---------- Ambil daftar model (GET /models), input tetap bisa diketik manual ---------- */
+	/* ---------- Fetch model list (GET /models); the input can still be typed manually ---------- */
 	document.addEventListener('click', function (e) {
 		var btn = e.target.closest('[data-ss-models]');
 		if (!btn || !form) { return; }
@@ -171,7 +171,7 @@
 			.then(function () { btn.disabled = false; });
 	});
 
-	/* ---------- Job: proses sekarang + progres ---------- */
+	/* ---------- Job: process now + progress ---------- */
 	var job = $('#ss-job');
 	if (!job) { return; }
 
@@ -276,7 +276,7 @@
 		});
 	});
 
-	// Lengkapi bahasa yang belum ada untuk semua video yang sudah terbit.
+	// Fill in missing languages for every published video.
 	var completeAll = $('[data-ss-complete-all]', job);
 	if (completeAll) {
 		completeAll.addEventListener('click', function () {
@@ -284,14 +284,14 @@
 		});
 	}
 
-	// Proses satu video langsung dari daftar (dengan AI / tanpa AI / dry-run).
+	// Process one video straight from the list (with AI / without AI / dry-run).
 	document.addEventListener('click', function (e) {
 		var b = e.target.closest('[data-ss-process]');
 		if (!b) { return; }
 		start({ dry: b.dataset.dry || '0', video_id: b.dataset.video, mode: b.dataset.mode, langs: b.dataset.langs || '' }, [b]);
 	});
 
-	// Ambil transkrip Supadata untuk satu video.
+	// Fetch the Supadata transcript for one video.
 	document.addEventListener('click', function (e) {
 		var b = e.target.closest('[data-ss-transcript]');
 		if (!b) { return; }
@@ -305,7 +305,7 @@
 		}).catch(function (err) { alert(err.message); b.disabled = false; b.textContent = old; });
 	});
 
-	// Perbaiki bahasa dan hubungan terjemahan Polylang untuk satu video.
+	// Repair the language and Polylang translation links for one video.
 	document.addEventListener('click', function (e) {
 		var b = e.target.closest('[data-ss-repair]');
 		if (!b) { return; }

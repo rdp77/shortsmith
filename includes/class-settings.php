@@ -4,18 +4,18 @@ namespace Shortsmith;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Pengaturan plugin. Skema di schema() dipakai bersama oleh sanitizer dan form admin.
- * Field bertipe "secret" (API key, password SMTP) disimpan terenkripsi.
+ * Plugin settings. The schema in schema() is shared by the sanitizer and the admin form.
+ * Fields of type "secret" (API keys, SMTP password) are stored encrypted.
  */
 class Settings {
 	const OPTION = 'shortsmith_settings';
 
-	/** Batas bawah panjang artikel agar layak SEO (berlaku juga untuk nilai lama yang tersimpan). */
+	/** Minimum article length to be SEO-worthy (also applies to old stored values). */
 	const SEO_MIN_WORDS = 300;
 
 	private static ?array $cache = null;
 
-	/** Skema statis, dibangun sekali per request (dipanggil berkali-kali lewat defaults() dan secret_keys()). */
+	/** Static schema, built once per request (called many times via defaults() and secret_keys()). */
 	private static ?array $schema_cache = null;
 
 	public static function sections(): array {
@@ -40,7 +40,7 @@ class Settings {
 			'channel_id'          => [ 'section' => 'youtube', 'type' => 'text', 'default' => '', 'label' => 'Channel ID', 'help' => 'Diawali UC, ada di YouTube Studio > Pengaturan > Saluran > Info saluran lanjutan.' ],
 			'youtube_api_key'     => [ 'section' => 'youtube', 'type' => 'secret', 'default' => '', 'label' => 'YouTube Data API key', 'help' => 'API key biasa (bukan OAuth). Dipakai untuk membaca durasi dan status video.' ],
 
-			// Transkrip.
+			// Transcript.
 			'supadata_api_key'    => [ 'section' => 'transcript', 'type' => 'secret', 'default' => '', 'label' => 'Supadata API key', 'help' => 'Dari dash.supadata.ai. Transkrip diambil otomatis untuk tiap video, disimpan di database, lalu dipakai AI atau diterbitkan langsung.' ],
 			'supadata_mode'       => [ 'section' => 'transcript', 'type' => 'select', 'default' => 'auto', 'label' => 'Mode transkrip', 'options' => [ 'auto' => 'Auto (caption YouTube, jika tidak ada dibuat AI)', 'native' => 'Native (hanya caption YouTube, paling hemat)', 'generate' => 'Generate (selalu dibuat AI Supadata)' ], 'help' => 'Native 1 kredit per video. Generate 2 kredit per menit video.' ],
 			'supadata_lang'       => [ 'section' => 'transcript', 'type' => 'text', 'default' => 'id', 'label' => 'Bahasa transkrip pilihan', 'help' => 'Kode ISO 639-1, mis. id atau en. Kosong = bahasa asli video. Jika tidak tersedia, Supadata memakai bahasa pertama yang ada.' ],
@@ -91,7 +91,7 @@ class Settings {
 			'uninstall_delete'    => [ 'section' => 'retention', 'type' => 'bool', 'default' => 0, 'label' => 'Hapus semua data plugin saat uninstall', 'help' => 'Artikel yang sudah terbit tidak pernah dihapus.' ],
 		];
 
-		// Field yang hanya tampil bila field lain bernilai tertentu (dipakai form admin).
+		// Fields shown only when another field has a given value (used by the admin form).
 		$show_if = [
 			'provider'        => 'ai_enabled=1',
 			'gemini_api_key'  => 'ai_enabled=1&provider=gemini',
@@ -140,7 +140,7 @@ class Settings {
 		return $all[ $key ] ?? $default;
 	}
 
-	/** Tampilan samar untuk secret: 4 karakter awal dan akhir. */
+	/** Masked display for secrets: first and last 4 characters. */
 	public static function mask( string $value ): string {
 		$n = strlen( $value );
 		if ( $n <= 8 ) {
@@ -149,7 +149,7 @@ class Settings {
 		return substr( $value, 0, 4 ) . '…' . substr( $value, -4 );
 	}
 
-	/** Pakai nilai dari form untuk request ini saja (tes koneksi tanpa menyimpan). */
+	/** Use form values for this request only (connection test without saving). */
 	public static function override( array $clean ): void {
 		self::$cache = array_merge( self::defaults(), $clean );
 	}
@@ -158,13 +158,13 @@ class Settings {
 		return max( self::SEO_MIN_WORDS, (int) self::get( 'min_words', 600 ) );
 	}
 
-	/** Email penerima notifikasi, jatuh ke email admin. */
+	/** Notification recipient email, falling back to the admin email. */
 	public static function recipient(): string {
 		$email = (string) self::get( 'notify_email', '' );
 		return '' !== $email ? $email : (string) get_option( 'admin_email' );
 	}
 
-	/** @param array $raw Input form yang sudah di-unslash. */
+	/** @param array $raw Unslashed form input. */
 	public static function sanitize( array $raw ): array {
 		$current = self::all();
 		$out     = [];

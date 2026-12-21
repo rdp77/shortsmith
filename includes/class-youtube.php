@@ -10,7 +10,7 @@ class Youtube {
 		return 'https://www.youtube.com/feeds/videos.xml?channel_id=' . rawurlencode( $channel_id );
 	}
 
-	/** Parse RSS Atom YouTube. Fungsi murni (tanpa WordPress) supaya mudah diuji. */
+	/** Parse the YouTube Atom RSS feed. Pure function (no WordPress) so it is easy to test. */
 	public static function parse_feed( string $xml ): array {
 		$prev = libxml_use_internal_errors( true );
 		$sx   = simplexml_load_string( $xml );
@@ -38,7 +38,7 @@ class Youtube {
 		return $out;
 	}
 
-	/** ISO 8601 (PT1M5S) menjadi detik. */
+	/** ISO 8601 (PT1M5S) to seconds. */
 	public static function parse_duration( string $iso ): int {
 		if ( ! preg_match( '/^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/', $iso, $m ) ) {
 			return 0;
@@ -46,7 +46,7 @@ class Youtube {
 		return ( (int) ( $m[1] ?? 0 ) * 86400 ) + ( (int) ( $m[2] ?? 0 ) * 3600 ) + ( (int) ( $m[3] ?? 0 ) * 60 ) + (int) ( $m[4] ?? 0 );
 	}
 
-	/** @return array[] video terbaru dulu sesuai urutan feed, dibalik menjadi terlama dulu. */
+	/** @return array[] videos, feed order (newest first) reversed to oldest first. */
 	public static function fetch_feed( string $channel_id ): array {
 		$res = wp_remote_get( self::feed_url( $channel_id ), [ 'timeout' => 20 ] );
 		if ( is_wp_error( $res ) ) {
@@ -60,7 +60,7 @@ class Youtube {
 	}
 
 	/**
-	 * Detail video lewat videos.list (API key). Video yang dihapus atau private tidak muncul di hasil.
+	 * Video details via videos.list (API key). Deleted or private videos are absent from the result.
 	 *
 	 * @return array<string,array{title:string,duration:int,privacy:string}>
 	 */

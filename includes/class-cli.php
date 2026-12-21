@@ -3,7 +3,7 @@ namespace Shortsmith;
 
 defined( 'ABSPATH' ) || exit;
 
-/** Perintah WP-CLI: wp shortsmith run|migrate|status|cleanup */
+/** WP-CLI commands: wp shortsmith run|migrate|status|cleanup */
 class Cli {
 	/**
 	 * Jalankan pipeline sekarang.

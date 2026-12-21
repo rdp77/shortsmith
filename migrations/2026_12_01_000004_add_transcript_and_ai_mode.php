@@ -1,7 +1,7 @@
 <?php
 /**
- * Migration 000004: metadata transkrip (bahasa, sumber, waktu ambil) dan mode artikel (ai atau plain).
- * Teks transkrip sendiri memakai kolom `transcript` yang sudah ada sejak migrasi 000001.
+ * Migration 000004: transcript metadata (language, source, fetch time) and article mode (ai or plain).
+ * The transcript text itself uses the `transcript` column that has existed since migration 000001.
  */
 
 return [

@@ -3,15 +3,15 @@ namespace Shortsmith;
 
 defined( 'ABSPATH' ) || exit;
 
-/** Status run yang sedang atau terakhir berjalan, dibaca halaman admin (polling) untuk menampilkan progres. */
+/** State of the current or last run, read by the admin page (polling) to show progress. */
 class Progress {
 	const OPTION = 'shortsmith_progress';
 
-	/** Status untuk dibaca. "running" mengikuti kunci run (satu sumber kebenaran), bukan sekadar nilai tersimpan. */
+	/** State to read. "running" follows the run lock (single source of truth), not just the stored value. */
 	public static function get(): array {
 		$p = self::stored();
 		if ( $p['running'] && ! Lock::held() ) {
-			$p['running'] = false; // Proses mati tanpa sempat memanggil finish().
+			$p['running'] = false; // The process died before it could call finish().
 		}
 		return $p;
 	}
@@ -36,7 +36,7 @@ class Progress {
 		);
 	}
 
-	/** Permintaan run sudah dijadwalkan tapi belum diambil cron. */
+	/** A run request is scheduled but not yet picked up by cron. */
 	public static function queue( bool $dry ): void {
 		self::merge( [ 'queued' => time(), 'dry' => $dry, 'message' => 'Menunggu cron mengambil job...' ] );
 	}

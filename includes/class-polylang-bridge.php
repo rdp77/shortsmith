@@ -4,9 +4,9 @@ namespace Shortsmith;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Integrasi Polylang yang defensif: slug bahasa dicocokkan dengan bahasa yang benar-benar ada di Polylang,
- * bahasa tiap post diverifikasi setelah diatur, dan kategori/tag/thumbnail dibuat per bahasa.
- * Post tanpa bahasa di Polylang tidak tampil di front-end, jadi kegagalan di sini harus terlihat.
+ * Defensive Polylang integration: language slugs are matched against languages that actually exist in Polylang,
+ * each post's language is verified after being set, and categories/tags/thumbnails are created per language.
+ * Posts without a Polylang language do not show on the front end, so failures here must be visible.
  */
 class Polylang_Bridge {
 	public static function active(): bool {
@@ -30,8 +30,8 @@ class Polylang_Bridge {
 	}
 
 	/**
-	 * Cocokkan kode bahasa yang diminta dengan bahasa Polylang. Fungsi murni.
-	 * Urutan: slug sama persis, locale berawalan kode ISO (id_ID, en_US), slug berawalan ISO (en-gb).
+	 * Match the requested language code to a Polylang language. Pure function.
+	 * Order: exact slug, locale prefixed by the ISO code (id_ID, en_US), slug prefixed by the ISO code (en-gb).
 	 */
 	public static function resolve_in( array $languages, string $wanted, string $iso ): ?string {
 		$wanted = strtolower( trim( $wanted ) );
@@ -57,9 +57,9 @@ class Polylang_Bridge {
 	}
 
 	/**
-	 * @param array<string,array{0:string,1:string}> $wanted key => [kode di pengaturan, kode ISO]
-	 * @return array<string,string> key => slug Polylang
-	 * @throws \RuntimeException Jika ada bahasa yang tidak ditemukan di Polylang.
+	 * @param array<string,array{0:string,1:string}> $wanted key => [code in settings, ISO code]
+	 * @return array<string,string> key => Polylang slug
+	 * @throws \RuntimeException If any language is not found in Polylang.
 	 */
 	public static function map( array $wanted ): array {
 		$langs = self::languages();
@@ -75,14 +75,14 @@ class Polylang_Bridge {
 		return $out;
 	}
 
-	/** Atur bahasa post lalu verifikasi. Mengembalikan pesan masalah atau '' jika berhasil. */
+	/** Set the post language, then verify it. Returns a problem message, or '' on success. */
 	public static function assign( int $post_id, string $slug ): string {
 		pll_set_post_language( $post_id, $slug );
 		$got = function_exists( 'pll_get_post_language' ) ? (string) pll_get_post_language( $post_id, 'slug' ) : $slug;
 		return $got === $slug ? '' : "Bahasa post #{$post_id} gagal diatur (diharapkan {$slug}, hasil " . ( '' !== $got ? $got : 'kosong' ) . ').';
 	}
 
-	/** Hubungkan terjemahan lalu verifikasi. Mengembalikan pesan masalah atau ''. */
+	/** Link translations, then verify. Returns a problem message, or ''. */
 	public static function link( array $ids_by_slug ): string {
 		if ( count( $ids_by_slug ) < 2 ) {
 			return '';
@@ -100,7 +100,7 @@ class Polylang_Bridge {
 		return '';
 	}
 
-	/** Kategori versi bahasa tertentu (0 = tidak ada terjemahannya, jangan dipasang). */
+	/** Category for a given language (0 = no translation exists, do not assign). */
 	public static function category( int $cat_id, string $slug ): int {
 		if ( $cat_id <= 0 ) {
 			return 0;
@@ -108,7 +108,7 @@ class Polylang_Bridge {
 		return function_exists( 'pll_get_term' ) ? (int) pll_get_term( $cat_id, $slug ) : $cat_id;
 	}
 
-	/** @return int[] ID tag untuk bahasa tertentu (dibuat bila belum ada, slug diberi akhiran bahasa). */
+	/** @return int[] tag IDs for a given language (created if missing, slug gets a language suffix). */
 	public static function tag_ids( array $names, string $slug ): array {
 		$ids = [];
 		foreach ( $names as $name ) {
@@ -139,11 +139,11 @@ class Polylang_Bridge {
 	}
 
 	/**
-	 * Perbaiki bahasa dan hubungan terjemahan untuk post satu video.
+	 * Repair languages and translation links for one video's posts.
 	 *
-	 * @param array<string,int> $posts bahasa => ID post.
-	 * @return string[] baris laporan.
-	 * @throws \RuntimeException Jika bahasa tidak ada di Polylang.
+	 * @param array<string,int> $posts language => post ID.
+	 * @return string[] report lines.
+	 * @throws \RuntimeException If a language does not exist in Polylang.
 	 */
 	public static function repair( array $posts ): array {
 		$s    = Settings::all();

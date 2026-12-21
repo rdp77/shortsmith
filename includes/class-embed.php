@@ -3,7 +3,7 @@ namespace Shortsmith;
 
 defined( 'ABSPATH' ) || exit;
 
-/** Embed facade: thumbnail dulu, iframe youtube-nocookie dimuat saat diklik (menjaga Core Web Vitals). */
+/** Embed facade: thumbnail first, the youtube-nocookie iframe loads on click (protects Core Web Vitals). */
 class Embed {
 	public static function boot(): void {
 		add_shortcode( 'shortsmith_video', [ self::class, 'shortcode' ] );

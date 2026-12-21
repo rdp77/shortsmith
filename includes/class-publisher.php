@@ -3,14 +3,14 @@ namespace Shortsmith;
 
 defined( 'ABSPATH' ) || exit;
 
-/** Membuat post (ID dan/atau EN), menghubungkannya, dan mengatur slot terbit. */
+/** Creates posts (ID and/or EN), links them, and assigns publish slots. */
 class Publisher {
 
 	/**
-	 * Terbitkan artikel dari satu video untuk semua bahasa di $articles (lang => artikel).
+	 * Publish articles from one video for every language in $articles (lang => article).
 	 *
 	 * @return array{status:string,posts:array<string,int>,publish_at:?string,warnings:string[]}
-	 * @throws \RuntimeException Sebelum post dibuat, jika bahasa Polylang tidak cocok.
+	 * @throws \RuntimeException Before any post is created, if a Polylang language does not match.
 	 */
 	public function publish( array $video, array $articles, bool $force_draft ): array {
 		if ( ! $articles ) {
@@ -29,10 +29,10 @@ class Publisher {
 	}
 
 	/**
-	 * Lengkapi bahasa yang belum ada untuk video yang sudah punya artikel. Status mengikuti artikel sumber
-	 * (terbit, terjadwal, atau draft), kecuali $force_draft.
+	 * Fill in missing languages for a video that already has articles. Status follows the source article
+	 * (published, scheduled, or draft), unless $force_draft.
 	 *
-	 * @param array<string,int> $existing bahasa => ID post yang sudah ada.
+	 * @param array<string,int> $existing language => existing post ID.
 	 * @return array{posts:array<string,int>,new:array<string,int>,status:string,warnings:string[]}
 	 */
 	public function publish_missing( array $video, array $articles, array $existing, bool $force_draft ): array {
@@ -60,8 +60,8 @@ class Publisher {
 	}
 
 	/**
-	 * @param array<string,array> $articles lang => artikel baru.
-	 * @param array<string,int>   $existing lang => ID post yang sudah ada (untuk dihubungkan).
+	 * @param array<string,array> $articles lang => new article.
+	 * @param array<string,int>   $existing lang => existing post ID (to link).
 	 * @return array{posts:array<string,int>,new:array<string,int>,warnings:string[]}
 	 */
 	private function create( array $video, array $articles, array $existing, string $post_status, ?\DateTimeImmutable $when ): array {
@@ -69,7 +69,7 @@ class Publisher {
 		$vid = (string) $video['video_id'];
 		$pll = Polylang_Bridge::active();
 
-		// Kode bahasa per kunci. Dengan Polylang: dicocokkan ke bahasa yang ada SEBELUM post apa pun dibuat.
+		// Language code per key. With Polylang: matched to existing languages BEFORE any post is created.
 		$keys  = array_values( array_unique( array_merge( array_keys( $articles ), array_keys( $existing ) ) ) );
 		$codes = [];
 		if ( $pll ) {
@@ -108,7 +108,7 @@ class Publisher {
 
 		$all = $existing + $new;
 
-		// Hubungan antarbahasa: meta untuk hreflang manual, dan terjemahan Polylang.
+		// Cross-language links: meta for manual hreflang, and Polylang translations.
 		if ( count( $all ) > 1 ) {
 			$alts = [];
 			foreach ( $all as $k => $pid ) {
@@ -132,7 +132,7 @@ class Publisher {
 		return [ 'posts' => $all, 'new' => $new, 'warnings' => $warnings ];
 	}
 
-	/** @return array{0:int,1:string[]} [post id, peringatan] */
+	/** @return array{0:int,1:string[]} [post id, warnings] */
 	private function insert_post( string $vid, array $art, string $lang_code, string $lang_key, string $status, ?\DateTimeImmutable $when, int $thumb, bool $pll ): array {
 		$s    = Settings::all();
 		$tags = array_merge( $art['tags'], array_filter( array_map( 'trim', explode( ',', (string) $s['default_tags'] ) ) ) );
@@ -154,7 +154,7 @@ class Publisher {
 			],
 		];
 
-		// Tanpa Polylang: kategori dan tag langsung. Dengan Polylang: dipasang setelah bahasa diatur.
+		// Without Polylang: set category and tags directly. With Polylang: assigned after the language is set.
 		if ( ! $pll ) {
 			$args['tags_input'] = array_map( 'sanitize_text_field', $tags );
 			if ( (int) $s['category_id'] > 0 ) {
@@ -174,7 +174,7 @@ class Publisher {
 		$post_id = (int) $post_id;
 
 		if ( $pll ) {
-			// Bahasa lebih dulu, baru taksonomi, supaya term mengikuti bahasa post.
+			// Language first, then taxonomies, so terms follow the post language.
 			$err = Polylang_Bridge::assign( $post_id, $lang_code );
 			if ( '' !== $err ) {
 				$warn[] = $err;
@@ -195,7 +195,7 @@ class Publisher {
 		return [ $post_id, $warn ];
 	}
 
-	/** Catat model yang dipakai pada post (dipanggil Pipeline setelah publish). */
+	/** Record the model used on the post (called by Pipeline after publish). */
 	public static function stamp_model( int $post_id, string $model ): void {
 		update_post_meta( $post_id, '_shortsmith_model', $model );
 	}
@@ -221,9 +221,9 @@ class Publisher {
 	}
 
 	/**
-	 * Tentukan status dan waktu terbit. Maks N video per hari; kelebihannya dijadwalkan ke hari berikutnya.
+	 * Decide the publish status and time. Max N videos per day; the overflow is scheduled for following days.
 	 *
-	 * @return array{0:string,1:?\DateTimeImmutable} [post_status, waktu]
+	 * @return array{0:string,1:?\DateTimeImmutable} [post_status, time]
 	 */
 	public function slot(): array {
 		global $wpdb;
@@ -235,7 +235,7 @@ class Publisher {
 		$earliest = $now->modify( "+{$delay} hours" );
 		$day      = $earliest->setTime( 0, 0, 0 );
 
-		// Satu query untuk seluruh jendela 60 hari (dulu satu COUNT per hari).
+		// One query for the whole 60-day window (previously one COUNT per day).
 		$counts = [];
 		$rows   = (array) $wpdb->get_results( $wpdb->prepare( "SELECT DATE(publish_at) AS d, COUNT(*) AS c FROM {$table} WHERE publish_at >= %s AND publish_at < %s GROUP BY DATE(publish_at)", $day->format( 'Y-m-d H:i:s' ), $day->modify( '+60 days' )->format( 'Y-m-d H:i:s' ) ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
 		foreach ( $rows as $r ) {
@@ -256,7 +256,7 @@ class Publisher {
 		return [ 'draft', null ];
 	}
 
-	/** Unduh thumbnail ke media library (bukan hotlink). Kegagalan tidak menghentikan penerbitan. */
+	/** Download the thumbnail into the media library (not a hotlink). Failure does not stop publishing. */
 	private function sideload_thumbnail( string $vid, string $alt ): int {
 		require_once ABSPATH . 'wp-admin/includes/media.php';
 		require_once ABSPATH . 'wp-admin/includes/file.php';

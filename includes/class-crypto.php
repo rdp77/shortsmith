@@ -4,8 +4,8 @@ namespace Shortsmith;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Enkripsi API key dan password SMTP (sodium secretbox, kunci diturunkan dari salt WP).
- * Catatan: jika salt di wp-config.php berubah, nilai terenkripsi tidak bisa dibaca lagi dan harus diisi ulang.
+ * Encrypts API keys and the SMTP password (sodium secretbox, key derived from the WP salt).
+ * Note: if the salt in wp-config.php changes, encrypted values can no longer be read and must be re-entered.
  */
 class Crypto {
 	private static function key(): string {

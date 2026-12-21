@@ -1,7 +1,7 @@
 <?php
 namespace Shortsmith;
 
-/** Membuat artikel langsung dari transkrip tanpa AI (satu bahasa, tanpa FAQ). Fungsi murni. */
+/** Builds an article straight from the transcript without AI (one language, no FAQ). Pure function. */
 class Plain_Article {
 	const SENTENCES_PER_PARAGRAPH = 4;
 	const WORDS_PER_PARAGRAPH     = 45;
@@ -34,7 +34,7 @@ class Plain_Article {
 		$sentences = preg_split( '/(?<=[.!?])\s+/u', $text, -1, PREG_SPLIT_NO_EMPTY ) ?: [ $text ];
 		$words     = preg_split( '/\s+/u', $text, -1, PREG_SPLIT_NO_EMPTY ) ?: [];
 
-		// Auto-caption sering tanpa tanda baca: pecah per jumlah kata.
+		// Auto-captions often lack punctuation: split by word count.
 		if ( count( $sentences ) < 2 && count( $words ) > self::WORDS_PER_PARAGRAPH ) {
 			return array_map( static fn( $chunk ) => implode( ' ', $chunk ), array_chunk( $words, self::WORDS_PER_PARAGRAPH ) );
 		}

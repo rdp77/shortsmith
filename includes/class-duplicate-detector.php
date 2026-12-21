@@ -4,18 +4,18 @@ namespace Shortsmith;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Deteksi duplikasi tiga lapis:
- * (a) video ID sudah ada di tabel plugin, (b) post meta _shortsmith_video_id sudah ada di artikel,
- * (c) judul atau slug hasil generate terlalu mirip dengan artikel yang sudah ada.
+ * Three-layer duplicate detection:
+ * (a) video ID already exists in the plugin table, (b) post meta _shortsmith_video_id already exists on an article,
+ * (c) the generated title or slug is too similar to an existing article.
  */
 class Duplicate_Detector {
 	const SIMILARITY_THRESHOLD = 0.88;
 
 	/**
-	 * Lapis (a) dan (b) untuk banyak video sekaligus: satu query ke tabel plugin, post meta hanya dicek untuk sisanya.
+	 * Layers (a) and (b) for many videos at once: one query to the plugin table, post meta is only checked for the rest.
 	 *
 	 * @param string[] $video_ids
-	 * @return string[] ID video yang belum pernah dilihat.
+	 * @return string[] Video IDs not seen before.
 	 */
 	public function unseen( array $video_ids ): array {
 		global $wpdb;
@@ -43,9 +43,9 @@ class Duplicate_Detector {
 		return $ids ? (int) $ids[0] : 0;
 	}
 
-	/** Lapis (c). Mengembalikan ID post yang mirip, atau 0. */
+	/** Layer (c). Returns the ID of a similar post, or 0. */
 	public function similar_post( string $title, string $slug ): int {
-		// Objek post langsung (satu query), bukan ID lalu get_post() per baris. Cache meta/term tidak dibutuhkan.
+		// Fetch post objects directly (one query) instead of IDs plus get_post() per row. Meta/term cache is not needed.
 		$posts = get_posts(
 			[
 				'post_type'              => 'post',
@@ -78,7 +78,7 @@ class Duplicate_Detector {
 		return trim( preg_replace( '/\s+/u', ' ', $s ) ?? $s );
 	}
 
-	/** 0.0 sampai 1.0. */
+	/** 0.0 to 1.0. */
 	public static function similarity( string $a, string $b ): float {
 		if ( '' === $a || '' === $b ) {
 			return 0.0;

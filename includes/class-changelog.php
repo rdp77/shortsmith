@@ -1,7 +1,7 @@
 <?php
 namespace Shortsmith;
 
-/** Mengubah CHANGELOG.md menjadi HTML sederhana untuk halaman admin. Fungsi murni (tanpa WordPress). */
+/** Converts CHANGELOG.md into simple HTML for the admin page. Pure function (no WordPress). */
 class Changelog {
 	public static function to_html( string $md ): string {
 		$out     = '';

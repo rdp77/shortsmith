@@ -3,7 +3,7 @@ namespace Shortsmith;
 
 defined( 'ABSPATH' ) || exit;
 
-/** Daftar bahasa target artikel dan pemetaan video => post per bahasa. Sebagian besar fungsi murni. */
+/** Article target languages and the video => post mapping per language. Mostly pure functions. */
 class Languages {
 	const MAX = 6;
 
@@ -28,7 +28,7 @@ class Languages {
 		'it' => 'Italian',
 	];
 
-	/** "ID, en ,ms,xx!" => ['id','en','ms','xx'] (kode 2-3 huruf, unik, maksimal 6). */
+	/** "ID, en ,ms,xx!" => ['id','en','ms','xx'] (2-3 letter codes, unique, at most 6). */
 	public static function parse( string $csv ): array {
 		$out = [];
 		foreach ( preg_split( '/[\s,;]+/', strtolower( $csv ), -1, PREG_SPLIT_NO_EMPTY ) ?: [] as $code ) {
@@ -39,7 +39,7 @@ class Languages {
 		return array_slice( $out, 0, self::MAX );
 	}
 
-	/** Bahasa target dari pengaturan (default id, en). */
+	/** Target languages from settings (default id, en). */
 	public static function targets(): array {
 		$list = self::parse( (string) Settings::get( 'target_languages', 'id,en' ) );
 		return $list ?: [ 'id', 'en' ];
@@ -49,14 +49,14 @@ class Languages {
 		return self::NAMES[ $code ] ?? strtoupper( $code );
 	}
 
-	/** Bahasa target yang belum punya artikel. */
+	/** Target languages that do not have an article yet. */
 	public static function missing( array $targets, array $posts ): array {
 		$have = array_keys( array_filter( $posts ) );
 		return array_values( array_diff( $targets, $have ) );
 	}
 
 	/**
-	 * Peta bahasa => ID post dari baris video. Memakai posts_json, atau kolom lama post_id_id/post_id_en.
+	 * Language => post ID map from a video row. Uses posts_json, or the legacy post_id_id/post_id_en columns.
 	 *
 	 * @return array<string,int>
 	 */
@@ -81,7 +81,7 @@ class Languages {
 		return $map;
 	}
 
-	/** Kolom DB untuk disimpan: posts_json plus kolom lama id/en. */
+	/** DB columns to save: posts_json plus the legacy id/en columns. */
 	public static function db_columns( array $posts ): array {
 		return [
 			'posts_json' => wp_json_encode( $posts ),
@@ -90,7 +90,7 @@ class Languages {
 		];
 	}
 
-	/** Kode bahasa yang dipakai di pengaturan Polylang untuk kode ISO tertentu. */
+	/** Language code used in the Polylang settings for a given ISO code. */
 	public static function configured_code( string $iso ): string {
 		if ( 'id' === $iso ) {
 			return (string) Settings::get( 'lang_id', 'id' );

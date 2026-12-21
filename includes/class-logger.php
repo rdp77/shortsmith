@@ -17,21 +17,21 @@ class Logger {
 				'created_at' => Db::now(),
 			]
 		);
-		// Tabel log tidak bisa ditulisi (belum dimigrasi, DB error): jangan sampai jejaknya hilang total.
+		// Log table is not writable (not migrated yet, DB error): do not lose the trail entirely.
 		if ( false === $saved ) {
 			error_log( "[Shortsmith] {$level} {$event} {$video_id}: {$message} | log DB gagal: {$wpdb->last_error}" ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions
 		}
 	}
 
-	/** Detail exception untuk konteks log: kelas, kode (status HTTP), lokasi, dan potongan stack trace. */
+	/** Exception details for log context: class, code (HTTP status), location, and a stack trace excerpt. */
 	public static function exception_context( \Throwable $e, array $extra = [] ): array {
 		$root  = defined( 'ABSPATH' ) ? ABSPATH : '';
 		$trace = array_slice( explode( "\n", str_replace( $root, '', $e->getTraceAsString() ) ), 0, 6 );
 		return $extra + [
 			'exception' => get_class( $e ),
-			'kode'      => $e->getCode(),
-			'lokasi'    => str_replace( $root, '', $e->getFile() ) . ':' . $e->getLine(),
-			'jejak'     => $trace,
+			'code'      => $e->getCode(),
+			'location'  => str_replace( $root, '', $e->getFile() ) . ':' . $e->getLine(),
+			'trace'     => $trace,
 		];
 	}
 

@@ -10,9 +10,9 @@ class Db {
 	}
 
 	/**
-	 * Update baris tabel plugin + updated_at. Kegagalan DB dilempar supaya tidak ada status yang diam-diam tidak tersimpan.
+	 * Updates a plugin table row + updated_at. DB failures are thrown so no status silently fails to save.
 	 *
-	 * @throws \RuntimeException Berisi pesan error MySQL.
+	 * @throws \RuntimeException Contains the MySQL error message.
 	 */
 	public static function update( string $name, array $data, array $where ): void {
 		global $wpdb;
@@ -22,12 +22,12 @@ class Db {
 		}
 	}
 
-	/** Waktu UTC untuk kolom log/created_at/updated_at. */
+	/** UTC time for log/created_at/updated_at columns. */
 	public static function now(): string {
 		return gmdate( 'Y-m-d H:i:s' );
 	}
 
-	/** Waktu lokal situs (dipakai publish_at). */
+	/** Site local time (used by publish_at). */
 	public static function local_now(): string {
 		return ( new \DateTimeImmutable( 'now', wp_timezone() ) )->format( 'Y-m-d H:i:s' );
 	}

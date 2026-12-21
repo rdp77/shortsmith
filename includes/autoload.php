@@ -1,6 +1,6 @@
 <?php
 /**
- * Autoloader sederhana: Shortsmith\Quality_Gate => includes/class-quality-gate.php
+ * Simple autoloader: Shortsmith\Quality_Gate => includes/class-quality-gate.php
  */
 
 spl_autoload_register(

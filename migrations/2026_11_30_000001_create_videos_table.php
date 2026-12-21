@@ -1,6 +1,6 @@
 <?php
 /**
- * Migration 000001: tabel video (satu baris per Shorts).
+ * Migration 000001: videos table (one row per Short).
  */
 
 return [

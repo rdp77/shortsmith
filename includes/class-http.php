@@ -3,14 +3,14 @@ namespace Shortsmith;
 
 defined( 'ABSPATH' ) || exit;
 
-/** Pembungkus wp_remote_request dengan retry (exponential backoff) untuk 429/5xx/error jaringan. */
+/** wp_remote_request wrapper with retry (exponential backoff) for 429/5xx/network errors. */
 class Http {
 	/**
-	 * @param string[] $mask Nilai rahasia yang harus disamarkan dari pesan error.
-	 * @throws \RuntimeException Kode exception = status HTTP (0 untuk error jaringan).
+	 * @param string[] $mask Secret values to mask out of error messages.
+	 * @throws \RuntimeException Exception code = HTTP status (0 for network errors).
 	 */
 	public static function json( string $method, string $url, array $headers = [], $body = null, int $timeout = 120, int $attempts = 3, array $mask = [] ): array {
-		$host = (string) wp_parse_url( $url, PHP_URL_HOST ); // Disebut di pesan error supaya jelas layanan mana yang gagal.
+		$host = (string) wp_parse_url( $url, PHP_URL_HOST ); // Named in error messages so it is clear which service failed.
 		$last = new \RuntimeException( "Permintaan HTTP ke {$host} gagal." );
 
 		for ( $i = 1; $i <= $attempts; $i++ ) {
@@ -41,12 +41,12 @@ class Http {
 
 				$last = new \RuntimeException( self::mask( "HTTP {$code} dari {$host}: " . self::extract_error( $raw ), $mask ), $code );
 				if ( 429 !== $code && $code < 500 ) {
-					throw $last; // Error 4xx lain bersifat permanen, jangan diulang.
+					throw $last; // Other 4xx errors are permanent, do not retry.
 				}
 			}
 
 			if ( $i < $attempts ) {
-				Logger::warning( 'http_retry', "Percobaan {$i}/{$attempts} gagal, diulang dalam " . ( 2 ** $i ) . ' detik: ' . $last->getMessage(), '', [ 'method' => $method, 'host' => $host, 'kode' => $last->getCode() ] );
+				Logger::warning( 'http_retry', "Percobaan {$i}/{$attempts} gagal, diulang dalam " . ( 2 ** $i ) . ' detik: ' . $last->getMessage(), '', [ 'method' => $method, 'host' => $host, 'code' => $last->getCode() ] );
 				sleep( 2 ** $i );
 			}
 		}

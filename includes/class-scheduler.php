@@ -4,8 +4,8 @@ namespace Shortsmith;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Penjadwalan memakai WP-Cron (single event yang dijadwalkan ulang setelah tiap run, supaya
- * perubahan hari/jam di setting langsung berlaku). Disarankan: DISABLE_WP_CRON + cron server tiap 5 menit.
+ * Scheduling via WP-Cron (a single event rescheduled after each run, so day/hour changes
+ * in settings apply immediately). Recommended: DISABLE_WP_CRON + a server cron every 5 minutes.
  */
 class Scheduler {
 	const HOOK_RUN     = 'shortsmith_run';
@@ -21,7 +21,7 @@ class Scheduler {
 		add_action( 'init', [ self::class, 'ensure' ] );
 	}
 
-	/** Timestamp run berikutnya (mingguan). Fungsi murni supaya mudah diuji. */
+	/** Timestamp of the next (weekly) run. Pure function so it is easy to test. */
 	public static function next_run_timestamp( \DateTimeImmutable $now, int $day_of_week, int $hour ): int {
 		$target = $now->setTime( $hour, 0, 0 );
 		$diff   = ( $day_of_week - (int) $now->format( 'w' ) + 7 ) % 7;
@@ -63,18 +63,18 @@ class Scheduler {
 		( new Pipeline() )->run_complete( (string) $video_id, Languages::parse( (string) $langs ) );
 	}
 
-	/** Lengkapi bahasa yang belum ada (satu video, atau semua jika $video_id kosong). */
+	/** Complete missing languages (one video, or all if $video_id is empty). */
 	public static function run_complete_async( string $video_id = '', array $langs = [] ): void {
 		wp_schedule_single_event( time() + 2, self::HOOK_COMPLETE, [ $video_id, implode( ',', $langs ) ] );
 		spawn_cron();
 	}
 
-	/** 'ai' => true, 'plain' => false, lainnya => null (ikuti pengaturan). */
+	/** 'ai' => true, 'plain' => false, anything else => null (follow settings). */
 	public static function mode_to_ai( string $mode ): ?bool {
 		return 'ai' === $mode ? true : ( 'plain' === $mode ? false : null );
 	}
 
-	/** Jalankan secepatnya di background (dipakai tombol admin). */
+	/** Run as soon as possible in the background (used by admin buttons). */
 	public static function run_async( bool $dry = false, string $video_id = '', string $mode = '' ): void {
 		wp_schedule_single_event( time() + 2, self::HOOK_NOW, [ $dry ? 1 : 0, $video_id, $mode ] );
 		spawn_cron();

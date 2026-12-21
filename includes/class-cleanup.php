@@ -4,8 +4,8 @@ namespace Shortsmith;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Cron harian. Jika data melebihi batas baris atau umur, hapus data BERAT (payload AI, transkrip) dan log lama.
- * Baris minimal (video_id, post_id_*) tidak pernah dihapus supaya deteksi duplikasi tetap bekerja.
+ * Daily cron. When data exceeds the row or age limit, drop HEAVY data (AI payload, transcript) and old logs.
+ * The minimal row (video_id, post_id_*) is never deleted so duplicate detection keeps working.
  */
 class Cleanup {
 	public static function run(): array {
@@ -16,7 +16,7 @@ class Cleanup {
 		$rows   = max( 50, (int) $s['retention_rows'] );
 		$cutoff = gmdate( 'Y-m-d H:i:s', time() - max( 7, (int) $s['retention_days'] ) * DAY_IN_SECONDS );
 
-		// Id baris ke-N terbaru: baris dengan id lebih kecil dianggap "lama".
+		// Id of the Nth newest row: rows with a smaller id count as "old".
 		$edge_v = (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$videos} ORDER BY id DESC LIMIT 1 OFFSET %d", $rows - 1 ) ); // phpcs:ignore WordPress.DB.PreparedSQL
 		$edge_l = (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$logs} ORDER BY id DESC LIMIT 1 OFFSET %d", $rows - 1 ) ); // phpcs:ignore WordPress.DB.PreparedSQL
 

@@ -6,10 +6,10 @@ defined( 'ABSPATH' ) || exit;
 class Admin {
 	const NONCE = 'shortsmith_action';
 
-	/** Status yang boleh diproses langsung. Video yang sudah punya artikel tidak diproses ulang agar tidak menggandakan post. */
+	/** Statuses that may be processed directly. Videos that already have an article are not reprocessed to avoid duplicate posts. */
 	const PROCESSABLE = Ajax::PROCESSABLE;
 
-	/** Status video => [label, tone]. */
+	/** Video status => [label, tone]. */
 	const STATUS = [
 		'pending'          => [ 'Menunggu', 'neutral' ],
 		'processing'       => [ 'Diproses', 'info' ],
@@ -23,14 +23,14 @@ class Admin {
 		'skipped'          => [ 'Dilewati', 'neutral' ],
 	];
 
-	/** Level log => [label, tone]. */
+	/** Log level => [label, tone]. */
 	const LEVELS = [
 		'info'    => [ 'Info', 'neutral' ],
 		'warning' => [ 'Peringatan', 'warn' ],
 		'error'   => [ 'Error', 'danger' ],
 	];
 
-	/** Badge seragam untuk semua daftar. Tone: neutral, info, success, warn, danger. */
+	/** Uniform badge for every list. Tone: neutral, info, success, warn, danger. */
 	public static function badge( string $label, string $tone = 'neutral', string $title = '' ): string {
 		return '<span class="ss-badge ss-badge--' . esc_attr( $tone ) . '"' . ( '' !== $title ? ' title="' . esc_attr( $title ) . '"' : '' ) . '>' . esc_html( $label ) . '</span>';
 	}
@@ -45,7 +45,7 @@ class Admin {
 		return self::badge( $label, $tone );
 	}
 
-	/** Badge bahasa: tautan edit jika artikelnya ada, atau penanda "belum ada". */
+	/** Language badge: edit link if the article exists, otherwise a "missing" marker. */
 	public static function lang_badge( string $code, int $post_id ): string {
 		$label = strtoupper( $code );
 		if ( $post_id > 0 && get_edit_post_link( $post_id ) ) {
@@ -203,7 +203,7 @@ class Admin {
 		self::back( 'shortsmith', 'Transkrip disimpan. Klik "Buat artikel" untuk memprosesnya.' );
 	}
 
-	/* ---------- Komponen bersama ---------- */
+	/* ---------- Shared components ---------- */
 
 	private static function hero( string $title, string $subtitle ): void {
 		echo '<header class="ss-hero"><div class="ss-hero__text"><h1>' . esc_html( $title ) . '</h1><p>' . esc_html( $subtitle ) . '</p></div>';
@@ -217,7 +217,7 @@ class Admin {
 		wp_nonce_field( self::NONCE );
 	}
 
-	/** Kartu job: status, jadwal, tombol proses sekarang, progres, dan log langsung. */
+	/** Job card: status, schedule, process-now button, progress, and live log. */
 	private static function job_card(): void {
 		$next = Scheduler::next_run();
 		$last = (int) get_option( 'shortsmith_last_run', 0 );
@@ -245,9 +245,9 @@ class Admin {
 		<?php
 	}
 
-	/* ---------- Halaman: Video ---------- */
+	/* ---------- Page: Videos ---------- */
 
-	/** Kelompok filter => daftar status. */
+	/** Filter group => list of statuses. */
 	const GROUPS = [
 		'waiting'   => [ 'pending', 'processing', 'needs_transcript' ],
 		'published' => [ 'published' ],
@@ -267,7 +267,7 @@ class Admin {
 		'other'     => 'Dilewati',
 	];
 
-	/** Pager sederhana: sebelumnya, jendela nomor halaman, berikutnya. */
+	/** Simple pager: previous, a window of page numbers, next. */
 	private static function pager( int $total, int $per, int $paged, array $args ): void {
 		$pages = (int) ceil( $total / $per );
 		echo '<div class="ss-pager"><span class="ss-help">' . (int) $total . ' data &middot; halaman ' . (int) $paged . ' dari ' . max( 1, $pages ) . '</span>';
@@ -296,7 +296,7 @@ class Admin {
 		$group = isset( self::GROUPS[ $group ] ) ? $group : 'all';
 		$paged = isset( $_GET['paged'] ) ? max( 1, (int) $_GET['paged'] ) : 1; // phpcs:ignore WordPress.Security.NonceVerification
 
-		// Hitungan per kelompok.
+		// Counts per group.
 		$by_status = [];
 		foreach ( (array) $wpdb->get_results( "SELECT status, COUNT(*) AS c FROM {$t} GROUP BY status", ARRAY_A ) as $r ) { // phpcs:ignore WordPress.DB.PreparedSQL
 			$by_status[ $r['status'] ] = (int) $r['c'];
@@ -316,7 +316,7 @@ class Admin {
 		$total = $counts[ $group ];
 		$rows  = (array) $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$t}{$where} ORDER BY id DESC LIMIT %d OFFSET %d", array_merge( $vals, [ $per, ( $paged - 1 ) * $per ] ) ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
 
-		// Muat semua post artikel di halaman ini dengan satu query, bukan satu query per badge bahasa (N+1).
+		// Load every article post on this page in one query, not one query per language badge (N+1).
 		$post_ids = [];
 		foreach ( $rows as $r ) {
 			$post_ids = array_merge( $post_ids, array_values( Languages::posts_map( $r ) ) );
@@ -394,7 +394,7 @@ class Admin {
 		}
 		echo '</td>';
 
-		// Transkrip.
+		// Transcript.
 		echo '<td data-label="Transkrip">';
 		if ( $t_words ) {
 			echo self::badge( $t_words . ' kata' . ( $r['transcript_lang'] ? ' · ' . $r['transcript_lang'] : '' ), 'success' ) . '<div class="ss-sub">' . esc_html( (string) ( $r['transcript_source'] ?: '-' ) ) . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput
@@ -403,7 +403,7 @@ class Admin {
 		}
 		echo '</td>';
 
-		// Artikel per bahasa.
+		// Articles per language.
 		echo '<td data-label="Artikel"><div class="ss-langs">';
 		if ( $posts || $missing ) {
 			foreach ( array_values( array_unique( array_merge( $targets, array_keys( $posts ) ) ) ) as $code ) {
@@ -413,7 +413,7 @@ class Admin {
 		echo $posts ? '' : '<span class="ss-muted">-</span>';
 		echo '</div></td>';
 
-		// AI dan token.
+		// AI and tokens.
 		echo '<td data-label="AI dan token">';
 		if ( '' !== (string) $r['model'] ) {
 			echo '<div>' . esc_html( $r['model'] ) . '</div><div class="ss-sub">' . (int) $r['tokens_in'] . ' / ' . (int) $r['tokens_out'] . ' token</div>';
@@ -422,7 +422,7 @@ class Admin {
 		}
 		echo '</td>';
 
-		// Aksi.
+		// Actions.
 		echo '<td data-label="Aksi"><div class="ss-actions-col">';
 		if ( $processable ) {
 			echo '<button type="button" class="button button-primary button-small" data-ss-process data-video="' . esc_attr( $vid ) . '" data-mode="ai">Buat artikel (AI)</button>';
@@ -442,7 +442,7 @@ class Admin {
 		echo '<button type="button" class="button button-small" data-ss-transcript data-video="' . esc_attr( $vid ) . '">' . ( $transcript ? 'Ambil ulang transkrip' : 'Ambil transkrip' ) . '</button>';
 		echo '</div></td></tr>';
 
-		// Baris detail: hasil dry-run dan transkrip.
+		// Detail row: dry-run result and transcript.
 		if ( $transcript || $processable || ( 'dryrun' === $status && ! empty( $r['payload'] ) ) ) {
 			echo '<tr class="ss-tr-sub"><td colspan="6">';
 			if ( 'dryrun' === $status && ! empty( $r['payload'] ) ) {
@@ -483,7 +483,7 @@ class Admin {
 		echo '</details>';
 	}
 
-	/* ---------- Halaman: Pengaturan ---------- */
+	/* ---------- Page: Settings ---------- */
 
 	private static function render_field( string $key, array $f, $val ): void {
 		$name   = 's[' . $key . ']';
@@ -519,7 +519,7 @@ class Admin {
 				echo '<textarea rows="4" id="' . esc_attr( $id ) . '" name="' . esc_attr( $name ) . '">' . esc_textarea( (string) $val ) . '</textarea>';
 				break;
 			case 'model':
-				// Input teks biasa (bisa diketik manual) + saran dari GET /models lewat tombol.
+				// Plain text input (can be typed manually) + suggestions from GET /models via a button.
 				echo '<div class="ss-model"><input type="text" list="' . esc_attr( $id ) . '_list" id="' . esc_attr( $id ) . '" name="' . esc_attr( $name ) . '" value="' . esc_attr( (string) $val ) . '" autocomplete="off">';
 				echo '<datalist id="' . esc_attr( $id ) . '_list"></datalist>';
 				echo '<button type="button" class="button" data-ss-models="' . esc_attr( $id ) . '">Ambil daftar model</button>';
@@ -631,7 +631,7 @@ class Admin {
 		echo '</tbody></table></div>';
 	}
 
-	/* ---------- Halaman: Log dan Changelog ---------- */
+	/* ---------- Page: Log and Changelog ---------- */
 
 	public static function page_logs(): void {
 		global $wpdb;
@@ -659,7 +659,7 @@ class Admin {
 			array_push( $vals, $like, $like, $like );
 		}
 		$where = $conds ? ' WHERE ' . implode( ' AND ', $conds ) : '';
-		// Tanpa pencarian, total sudah diketahui dari hitungan per level.
+		// Without a search, the total is already known from the per-level counts.
 		$total = '' === $q ? ( '' === $level ? array_sum( $counts ) : $counts[ $level ] ) : (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$t}{$where}", $vals ) ); // phpcs:ignore WordPress.DB.PreparedSQL
 		$rows  = (array) $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$t}{$where} ORDER BY id DESC LIMIT %d OFFSET %d", array_merge( $vals, [ $per, ( $paged - 1 ) * $per ] ) ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
 

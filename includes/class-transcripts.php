@@ -3,13 +3,13 @@ namespace Shortsmith;
 
 defined( 'ABSPATH' ) || exit;
 
-/** Mengambil transkrip lewat Supadata dan menyimpannya di tabel video (sekali per video, hemat kredit). */
+/** Fetches the transcript via Supadata and stores it in the videos table (once per video, saves credits). */
 class Transcripts {
 	/**
-	 * @param array $row   Baris video.
-	 * @param bool  $force Ambil ulang walau sudah tersimpan.
-	 * @return array{text:string,lang:string} Kosong jika belum ada dan Supadata tidak dikonfigurasi.
-	 * @throws \RuntimeException Jika Supadata gagal.
+	 * @param array $row   Video row.
+	 * @param bool  $force Refetch even if already stored.
+	 * @return array{text:string,lang:string} Empty if missing and Supadata is not configured.
+	 * @throws \RuntimeException If Supadata fails.
 	 */
 	public static function ensure( array $row, bool $force = false ): array {
 		$existing = trim( (string) ( $row['transcript'] ?? '' ) );

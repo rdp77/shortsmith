@@ -4,8 +4,8 @@ namespace Shortsmith;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Alur utama: temukan video baru, filter Shorts, ambil transkrip (Supadata, disimpan),
- * deteksi duplikasi, buat artikel (dengan AI atau langsung dari transkrip), quality gate, terbitkan.
+ * Main flow: discover new videos, filter Shorts, fetch the transcript (Supadata, stored),
+ * detect duplicates, build the article (with AI or straight from the transcript), quality gate, publish.
  */
 class Pipeline {
 	private Duplicate_Detector $dups;
@@ -17,14 +17,14 @@ class Pipeline {
 	}
 
 	/**
-	 * @param bool      $dry   Generate dan simpan hasil tanpa membuat post.
-	 * @param string    $only  ID video tertentu (proses langsung dari daftar video). Kosong = run normal.
-	 * @param bool|null $use_ai true = paksa AI, false = tanpa AI, null = ikuti pengaturan.
-	 * @return array<string,int> statistik per status.
+	 * @param bool      $dry   Generate and store the result without creating posts.
+	 * @param string    $only  A specific video ID (processed directly from the video list). Empty = normal run.
+	 * @param bool|null $use_ai true = force AI, false = no AI, null = follow settings.
+	 * @return array<string,int> stats per status.
 	 */
 	public function run( bool $dry = false, string $only = '', ?bool $use_ai = null ): array {
 		if ( '' === $only ) {
-			update_option( 'shortsmith_last_attempt', time(), false ); // Bukti cron terpicu, sukses atau tidak.
+			update_option( 'shortsmith_last_attempt', time(), false ); // Proof the cron fired, whether or not it succeeds.
 		}
 
 		[ $stats, $ok ] = $this->locked(
@@ -71,16 +71,16 @@ class Pipeline {
 	}
 
 	/**
-	 * Jalankan $work di bawah kunci run, dengan progres dan penanganan crash yang sama untuk run dan lengkapi bahasa.
+	 * Run $work under the run lock, with the same progress and crash handling for run and complete languages.
 	 *
-	 * @param string                        $kind run | complete (dipakai di nama event log).
-	 * @param callable(array &$stats): bool $work Mengembalikan false jika tidak sukses.
-	 * @return array{0:array<string,int>,1:bool} [statistik, sukses]
+	 * @param string                        $kind run | complete (used in the log event name).
+	 * @param callable(array &$stats): bool $work Returns false when unsuccessful.
+	 * @return array{0:array<string,int>,1:bool} [stats, success]
 	 */
 	private function locked( string $kind, bool $dry, string $only, callable $work ): array {
 		$stats = [];
 		if ( ! Lock::acquire() ) {
-			Logger::info( 'run_locked', 'Dilewati karena run lain masih berjalan.', $only, [ 'jenis' => $kind ] );
+			Logger::info( 'run_locked', 'Dilewati karena run lain masih berjalan.', $only, [ 'kind' => $kind ] );
 			return [ $stats, false ];
 		}
 		@set_time_limit( 0 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
@@ -91,7 +91,7 @@ class Pipeline {
 			$ok = $work( $stats );
 		} catch ( \Throwable $e ) {
 			$label = 'complete' === $kind ? 'Melengkapi bahasa' : 'Run';
-			Notifier::error( "{$kind}_crashed", "{$label} berhenti karena error tak terduga: " . $e->getMessage(), Logger::exception_context( $e, [ 'statistik' => $stats ] ), $only );
+			Notifier::error( "{$kind}_crashed", "{$label} berhenti karena error tak terduga: " . $e->getMessage(), Logger::exception_context( $e, [ 'stats' => $stats ] ), $only );
 		} finally {
 			Lock::release();
 			Progress::finish( $stats, $ok );
@@ -100,8 +100,8 @@ class Pipeline {
 	}
 
 	/**
-	 * Baris "processing" saat kunci baru didapat adalah sisa proses yang mati di tengah jalan (timeout, fatal error).
-	 * Tanpa ini video tertahan selamanya: antrean dan tombol admin tidak mengambil status processing.
+	 * A "processing" row right after acquiring the lock is left over from a process that died midway (timeout, fatal error).
+	 * Without this the video is stuck forever: the queue and admin buttons never pick up the processing status.
 	 */
 	private function recover_stuck(): void {
 		global $wpdb;
@@ -114,7 +114,7 @@ class Pipeline {
 		Notifier::error( 'stuck_recovered', count( $ids ) . ' video tertahan di status processing karena run sebelumnya mati, dikembalikan ke failed agar dicoba ulang. Periksa error_log PHP server untuk penyebabnya.', [ 'video_ids' => $ids ] );
 	}
 
-	/** Cari video baru di RSS, simpan sebagai baris pending (Shorts) atau skipped (bukan Shorts). */
+	/** Find new videos in the RSS feed, store them as pending rows (Shorts) or skipped (not Shorts). */
 	private function discover(): bool {
 		global $wpdb;
 		$s = Settings::all();
@@ -171,7 +171,7 @@ class Pipeline {
 				]
 			);
 			if ( false === $saved ) {
-				Logger::error( 'video_insert_failed', 'Video baru gagal disimpan ke database, akan dicoba lagi di run berikutnya.', $id, [ 'db_error' => $wpdb->last_error, 'judul' => $title ] );
+				Logger::error( 'video_insert_failed', 'Video baru gagal disimpan ke database, akan dicoba lagi di run berikutnya.', $id, [ 'db_error' => $wpdb->last_error, 'title' => $title ] );
 				continue;
 			}
 			Logger::info( $is_short ? 'video_found' : 'video_skipped', $is_short ? 'Shorts baru ditemukan.' : "Dilewati: durasi {$det['duration']} detik.", $id );
@@ -202,9 +202,9 @@ class Pipeline {
 
 		$this->update( $id, [ 'status' => 'processing', 'attempts' => (int) $row['attempts'] + 1, 'error' => null, 'ai_mode' => $ai ? 'ai' : 'plain' ] );
 
-		$step = 'transkrip'; // Dicatat di log supaya jelas langkah mana yang gagal.
+		$step = 'transcript'; // Logged so it is clear which step failed.
 		try {
-			// LANGKAH 1: transkrip (Supadata) HARUS ada dulu, disimpan di database, baru diolah.
+			// STEP 1: the transcript (Supadata) MUST exist first and be stored in the database before processing.
 			$label = (string) ( $row['title'] ?: $vid );
 			Progress::merge( [ 'message' => "[1/3] Mengambil transkrip: {$label}" ] );
 
@@ -220,7 +220,7 @@ class Pipeline {
 			$step     = 'provider';
 			$provider = $ai ? Provider_Factory::make() : null;
 
-			// Transkrip selalu wajib: AI hanya merapikan (humanizer), tidak pernah membaca video.
+			// The transcript is always required: AI only polishes it (humanizer), it never reads the video.
 			if ( '' === $transcript['text'] ) {
 				$this->update( $id, [ 'status' => 'needs_transcript', 'attempts' => (int) $row['attempts'] ] );
 				$why = '' !== $transcript_e ? $transcript_e : 'Supadata API key belum diisi.';
@@ -228,8 +228,8 @@ class Pipeline {
 				return 'needs_transcript';
 			}
 
-			// 2. Susun artikel.
-			$step = $ai ? 'generate_ai' : 'susun_tanpa_ai';
+			// 2. Build the article.
+			$step = $ai ? 'generate_ai' : 'build_plain';
 			$min  = Settings::min_words();
 			Progress::merge( [ 'message' => ( $ai ? '[2/3] AI menulis artikel dari transkrip: ' : '[2/3] Menyusun artikel dari transkrip (tanpa AI): ' ) . $label ] );
 			if ( $ai ) {
@@ -249,7 +249,7 @@ class Pipeline {
 					]
 				);
 			} else {
-				// Tanpa AI tidak ada terjemahan: satu artikel dalam bahasa transkrip (jika termasuk bahasa target).
+				// Without AI there is no translation: one article in the transcript language (if it is a target language).
 				$targets  = Languages::targets();
 				$iso      = substr( strtolower( $transcript['lang'] ), 0, 2 );
 				$lang_key = in_array( $iso, $targets, true ) ? $iso : $targets[0];
@@ -258,13 +258,13 @@ class Pipeline {
 				$this->update( $id, [ 'payload' => wp_json_encode( $articles, JSON_UNESCAPED_UNICODE ), 'model' => '', 'prompt_version' => '' ] );
 			}
 
-			// LANGKAH 3: quality gate (panjang, heading, FAQ) lalu terbit. Gagal gate = draft, bukan error.
+			// STEP 3: quality gate (length, headings, FAQ), then publish. Failing the gate = draft, not an error.
 			Progress::merge( [ 'message' => "[3/3] Quality gate dan penerbitan: {$label}" ] );
 			$step = 'quality_gate';
 			$soft = $this->problems( $articles, $min, $ai );
 
-			// 4. Deteksi duplikasi lapis (c).
-			$step  = 'cek_duplikat';
+			// 4. Duplicate detection layer (c).
+			$step  = 'duplicate_check';
 			$first = reset( $articles );
 			$dupe  = $this->dups->similar_post( $first['title'], $first['slug'] );
 			if ( $dupe > 0 ) {
@@ -278,8 +278,8 @@ class Pipeline {
 				return 'dryrun';
 			}
 
-			// 5. Terbitkan.
-			$step = 'terbit';
+			// 5. Publish.
+			$step = 'publish';
 			$res  = $this->publisher->publish( $row, $articles, (bool) $soft );
 			if ( '' !== $model ) {
 				foreach ( $res['posts'] as $pid ) {
@@ -308,7 +308,7 @@ class Pipeline {
 			Notifier::error(
 				'process_failed',
 				"Gagal memproses video pada langkah {$step}: " . $e->getMessage(),
-				Logger::exception_context( $e, [ 'langkah' => $step, 'percobaan' => (int) $row['attempts'] + 1, 'mode' => $ai ? 'ai' : 'plain', 'dry_run' => $dry ] ),
+				Logger::exception_context( $e, [ 'step' => $step, 'attempt' => (int) $row['attempts'] + 1, 'mode' => $ai ? 'ai' : 'plain', 'dry_run' => $dry ] ),
 				$vid
 			);
 			return 'failed';
@@ -316,12 +316,12 @@ class Pipeline {
 	}
 
 	/**
-	 * Generate lewat AI dari transkrip. Jika quality gate menemukan masalah (terlalu pendek, heading kurang,
-	 * FAQ kurang, dst), minta tulis ulang sekali dengan daftar masalah sebagai catatan perbaikan.
+	 * Generate with AI from the transcript. If the quality gate finds problems (too short, missing headings,
+	 * too few FAQ items, etc.), request one rewrite with the problem list as revision notes.
 	 *
-	 * @param string[]   $langs  Bahasa keluaran.
-	 * @param array|null $source Artikel sumber (mode melengkapi bahasa).
-	 * @return array{0:array,1:array{in:int,out:int},2:string,3:bool} [artikel per bahasa, token, model, ditulis ulang]
+	 * @param string[]   $langs  Output languages.
+	 * @param array|null $source Source article (complete languages mode).
+	 * @return array{0:array,1:array{in:int,out:int},2:string,3:bool} [articles per language, tokens, model, rewritten]
 	 */
 	private function generate( Provider $provider, array $row, string $transcript, int $min, array $langs, ?array $source = null ): array {
 		$opts    = [ 'langs' => $langs, 'source' => $source ];
@@ -345,13 +345,13 @@ class Pipeline {
 					$rewrote = true;
 				}
 			} catch ( \Throwable $e ) {
-				Logger::warning( 'rewrite_failed', 'Penulisan ulang gagal, memakai draf pertama: ' . $e->getMessage(), (string) $row['video_id'], Logger::exception_context( $e, [ 'masalah_draf' => $issues ] ) );
+				Logger::warning( 'rewrite_failed', 'Penulisan ulang gagal, memakai draf pertama: ' . $e->getMessage(), (string) $row['video_id'], Logger::exception_context( $e, [ 'draft_issues' => $issues ] ) );
 			}
 		}
 		return [ $parsed, $usage, $model, $rewrote ];
 	}
 
-	/** @return string[] semua masalah quality gate untuk semua bahasa. $ai false = FAQ tidak diwajibkan. */
+	/** @return string[] all quality gate problems across all languages. $ai false = FAQ not required. */
 	private function problems( array $parsed, int $min, bool $ai = true ): array {
 		$all = [];
 		foreach ( $parsed as $lang => $art ) {
@@ -360,14 +360,14 @@ class Pipeline {
 		return $all;
 	}
 
-	/* ---------- Lengkapi bahasa yang belum ada ---------- */
+	/* ---------- Complete missing languages ---------- */
 
 	/**
-	 * Buat artikel untuk bahasa yang belum ada pada video yang sudah punya artikel.
+	 * Create articles for missing languages on videos that already have an article.
 	 *
-	 * @param string   $only  ID video tertentu, atau kosong untuk semua video yang punya bahasa kurang.
-	 * @param string[] $langs Bahasa yang diminta (kosong = semua bahasa target yang belum ada).
-	 * @return array<string,int> statistik: completed, skipped, failed.
+	 * @param string   $only  A specific video ID, or empty for every video with missing languages.
+	 * @param string[] $langs Requested languages (empty = every missing target language).
+	 * @return array<string,int> stats: completed, skipped, failed.
 	 */
 	public function run_complete( string $only = '', array $langs = [] ): array {
 		[ $stats ] = $this->locked(
@@ -382,7 +382,7 @@ class Pipeline {
 				if ( '' !== $only ) {
 					$rows = array_filter( [ $this->row( $only ) ] );
 				} else {
-					// Tanpa kolom berat (transcript, payload): hanya dibutuhkan untuk video yang benar-benar diproses, diambil di complete_one().
+					// Skip heavy columns (transcript, payload): only needed for videos actually processed, fetched in complete_one().
 					$rows = (array) $wpdb->get_results( "SELECT id, video_id, title, posts_json, post_id_id, post_id_en FROM {$t} WHERE status IN ('published','scheduled','drafted') AND ( posts_json IS NOT NULL OR post_id_id > 0 OR post_id_en > 0 ) ORDER BY id DESC LIMIT 300", ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
 					$rows = array_values( array_filter( $rows, fn( $r ) => Languages::missing( $targets, Languages::posts_map( $r ) ) ) );
 					$rows = array_slice( $rows, 0, max( 1, (int) Settings::get( 'max_videos_per_run' ) ) );
@@ -418,10 +418,10 @@ class Pipeline {
 
 		$step = 'provider';
 		try {
-			$row = $this->row( $vid ) ?? $row; // Baris lengkap (transkrip, payload, token) hanya untuk video yang diproses.
+			$row = $this->row( $vid ) ?? $row; // Full row (transcript, payload, tokens) only for videos being processed.
 			$provider = Provider_Factory::make();
 
-			// Transkrip tetap jadi rujukan (diambil bila belum ada dan Supadata aktif).
+			// The transcript stays the reference (fetched if missing and Supadata is enabled).
 			$transcript = '';
 			try {
 				$transcript = Transcripts::ensure( $row )['text'];
@@ -429,7 +429,7 @@ class Pipeline {
 				Logger::warning( 'transcript_failed', 'Transkrip gagal diambil (dilewati, artikel sumber dipakai): ' . $e->getMessage(), $vid, Logger::exception_context( $e ) );
 			}
 
-			$step   = 'artikel_sumber';
+			$step   = 'source_article';
 			$source = $this->source_article( $row, $posts );
 			if ( ! $source ) {
 				throw new \RuntimeException( 'Artikel sumber tidak ditemukan.' );
@@ -442,7 +442,7 @@ class Pipeline {
 			$step = 'quality_gate';
 			$soft = $this->problems( $articles, $min );
 
-			$step = 'terbit';
+			$step = 'publish';
 			$res  = $this->publisher->publish_missing( $row, $articles, $posts, (bool) $soft );
 			foreach ( $res['new'] as $pid ) {
 				Publisher::stamp_model( (int) $pid, $model );
@@ -466,14 +466,14 @@ class Pipeline {
 			}
 			return 'completed';
 		} catch ( \Throwable $e ) {
-			// Status video tidak diubah: artikel yang sudah terbit tetap aman.
+			// Video status is left unchanged: already published articles stay safe.
 			$this->update( $id, [ 'error' => mb_substr( "Lengkapi bahasa gagal [{$step}]: " . $e->getMessage(), 0, 500 ) ] );
-			Notifier::error( 'complete_failed', 'Gagal melengkapi bahasa (' . implode( ', ', $missing ) . ") pada langkah {$step}: " . $e->getMessage(), Logger::exception_context( $e, [ 'langkah' => $step, 'bahasa' => $missing ] ), $vid );
+			Notifier::error( 'complete_failed', 'Gagal melengkapi bahasa (' . implode( ', ', $missing ) . ") pada langkah {$step}: " . $e->getMessage(), Logger::exception_context( $e, [ 'step' => $step, 'languages' => $missing ] ), $vid );
 			return 'failed';
 		}
 	}
 
-	/** Artikel sumber untuk melengkapi bahasa: dari payload tersimpan, atau dari post yang sudah ada. */
+	/** Source article for completing languages: from the stored payload, or from an existing post. */
 	private function source_article( array $row, array $posts ): ?array {
 		$payload = json_decode( (string) ( $row['payload'] ?? '' ), true );
 		if ( is_array( $payload ) ) {
@@ -485,7 +485,7 @@ class Pipeline {
 			}
 		}
 
-		// Payload sudah dipangkas: rekonstruksi dari post (buang embed, blok FAQ, dan catatan AI).
+		// Payload was pruned: rebuild from the post (strip the embed, FAQ block, and AI note).
 		foreach ( $posts as $lang => $pid ) {
 			$post = get_post( (int) $pid );
 			if ( ! $post ) {

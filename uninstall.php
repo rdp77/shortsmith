@@ -1,7 +1,7 @@
 <?php
 /**
- * Dijalankan saat plugin dihapus. Data hanya dibersihkan jika opsi "hapus data saat uninstall" aktif.
- * Artikel yang sudah terbit tidak pernah dihapus.
+ * Runs when the plugin is deleted. Data is only removed if the "delete data on uninstall" option is enabled.
+ * Published articles are never deleted.
  */
 
 defined( 'WP_UNINSTALL_PLUGIN' ) || exit;
@@ -20,7 +20,7 @@ $wpdb->query( "DELETE FROM {$wpdb->postmeta} WHERE meta_key LIKE '\_shortsmith\_
 foreach ( [ 'shortsmith_settings', 'shortsmith_migrations', 'shortsmith_db_version', 'shortsmith_migration_error', 'shortsmith_last_run', 'shortsmith_last_attempt', 'shortsmith_err_state', 'shortsmith_activated_at', 'shortsmith_progress', 'shortsmith_lock' ] as $option ) {
 	delete_option( $option );
 }
-delete_transient( 'shortsmith_lock' ); // Kunci versi lama (<= 0.6.0) memakai transient.
+delete_transient( 'shortsmith_lock' ); // The old lock (<= 0.6.0) used a transient.
 delete_transient( 'shortsmith_mail_failed' );
 
 foreach ( [ 'shortsmith_run', 'shortsmith_run_now', 'shortsmith_cleanup', 'shortsmith_complete' ] as $hook ) {

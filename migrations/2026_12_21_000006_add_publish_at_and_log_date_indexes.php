@@ -1,7 +1,7 @@
 <?php
 /**
- * Migration 000006: indeks publish_at (kuota terbit per hari di Publisher::slot) dan created_at log
- * (pembersihan log lama di Cleanup).
+ * Migration 000006: publish_at index (daily publish quota in Publisher::slot) and logs created_at index
+ * (old log cleanup in Cleanup).
  */
 
 return [

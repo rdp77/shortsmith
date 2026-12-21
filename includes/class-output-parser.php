@@ -1,9 +1,9 @@
 <?php
 namespace Shortsmith;
 
-/** Memvalidasi dan menormalkan JSON dari AI. Fungsi murni (tanpa WordPress). */
+/** Validates and normalizes JSON from the AI. Pure function (no WordPress). */
 class Output_Parser {
-	/** @throws \RuntimeException Jika struktur tidak bisa dipakai (dianggap error, bukan sekadar gagal gate). */
+	/** @throws \RuntimeException If the structure is unusable (treated as an error, not just a failed gate). */
 	public static function parse( string $text, array $langs = [ 'id', 'en' ] ): array {
 		$text = trim( $text );
 		if ( preg_match( '/^```(?:json)?\s*(.*?)\s*```$/si', $text, $m ) ) {

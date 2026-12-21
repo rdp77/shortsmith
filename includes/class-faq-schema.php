@@ -1,7 +1,7 @@
 <?php
 namespace Shortsmith;
 
-/** Pembuat schema FAQPage. Fungsi murni (tanpa WordPress). */
+/** FAQPage schema builder. Pure function (no WordPress). */
 class Faq_Schema {
 	public static function build( array $faq ): ?array {
 		$items = [];
@@ -20,7 +20,7 @@ class Faq_Schema {
 		return $items ? [ '@type' => 'FAQPage', 'mainEntity' => $items ] : null;
 	}
 
-	/** JSON-LD siap cetak di <script>. Karakter <, >, & di-escape agar aman dari penutupan tag. */
+	/** JSON-LD ready to print inside <script>. The <, >, & characters are escaped so they cannot close the tag. */
 	public static function json_ld( array $faq ): string {
 		$node = self::build( $faq );
 		if ( null === $node ) {

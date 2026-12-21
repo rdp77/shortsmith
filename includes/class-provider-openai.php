@@ -4,13 +4,13 @@ namespace Shortsmith;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Endpoint kompatibel OpenAI (/chat/completions, /models). Gemini dipakai lewat endpoint OpenAI-compatible-nya.
- * Hanya menerima teks: sumber isi selalu transkrip Supadata.
+ * OpenAI-compatible endpoint (/chat/completions, /models). Gemini is used through its OpenAI-compatible endpoint.
+ * Text only: the content source is always the Supadata transcript.
  */
 class Provider_Openai implements Provider {
 	const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/openai';
 
-	/** @return array{base:string,key:string,model:string} Konfigurasi provider aktif. */
+	/** @return array{base:string,key:string,model:string} Active provider config. */
 	public static function config(): array {
 		if ( 'openai' === Settings::get( 'provider' ) ) {
 			return [
@@ -22,7 +22,7 @@ class Provider_Openai implements Provider {
 		return [ 'base' => self::GEMINI_BASE, 'key' => (string) Settings::get( 'gemini_api_key' ), 'model' => (string) Settings::get( 'gemini_model' ) ];
 	}
 
-	/** @return string[] ID model dari GET /models, terurut. */
+	/** @return string[] Model IDs from GET /models, sorted. */
 	public function models(): array {
 		$c = self::config();
 		if ( '' === $c['key'] || '' === $c['base'] ) {
@@ -67,7 +67,7 @@ class Provider_Openai implements Provider {
 		try {
 			return $this->request( $body, 180, 3 );
 		} catch ( \RuntimeException $e ) {
-			// Sebagian server kompatibel tidak mengenal response_format: ulangi tanpa itu.
+			// Some compatible servers do not support response_format: retry without it.
 			if ( 400 === $e->getCode() && false !== stripos( $e->getMessage(), 'response_format' ) ) {
 				unset( $body['response_format'] );
 				return $this->request( $body, 180, 3 );

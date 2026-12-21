@@ -2,8 +2,8 @@
 namespace Shortsmith;
 
 /**
- * Pemeriksaan kualitas sebelum terbit. Gagal = artikel tetap dibuat, tapi sebagai draft.
- * Fungsi murni (tanpa WordPress).
+ * Quality check before publishing. Failing = the article is still created, but as a draft.
+ * Pure function (no WordPress).
  */
 class Quality_Gate {
 	const STOP_ID = [ 'yang', 'dan', 'di', 'untuk', 'dengan', 'ini', 'itu', 'dari', 'pada', 'adalah', 'akan', 'dalam', 'tidak', 'atau', 'kamu', 'bisa' ];
@@ -11,8 +11,8 @@ class Quality_Gate {
 
 	const REFUSAL = '/(as an ai|sebagai (sebuah )?(model )?ai\b|i (cannot|can\'t|am unable to) (help|assist|access|watch|view)|maaf,? saya tidak (dapat|bisa)|lorem ipsum|\[(insert|isi|todo|placeholder)[^\]]*\]|\bTODO\b)/iu';
 
-	/** @return string[] daftar alasan gagal (kosong = lolos). */
-	/** @param bool $strict Mode AI: FAQ 3-5 item dan struktur heading wajib. Mode tanpa AI: dilonggarkan. */
+	/** @return string[] list of failure reasons (empty = pass). */
+	/** @param bool $strict AI mode: 3-5 FAQ items and heading structure required. Non-AI mode: relaxed. */
 	public static function check( array $a, string $lang, int $min_words, bool $strict = true ): array {
 		$fail  = [];
 		$text  = self::plain( (string) ( $a['content_html'] ?? '' ) );
@@ -54,9 +54,9 @@ class Quality_Gate {
 	}
 
 	/**
-	 * Periksa struktur heading isi artikel. Judul artikel adalah H1 milik tema, jadi isi hanya boleh H2/H3.
+	 * Check the heading structure of the article body. The article title is the theme's H1, so the body may only use H2/H3.
 	 *
-	 * @return string[] daftar masalah (kosong = baik).
+	 * @return string[] list of problems (empty = fine).
 	 */
 	public static function structure( string $html, int $min_h2 = 3 ): array {
 		$issues = [];
@@ -118,7 +118,7 @@ class Quality_Gate {
 		}
 
 		if ( 'id' !== $lang && 'en' !== $lang ) {
-			return true; // Tidak ada daftar stopword untuk bahasa lain.
+			return true; // No stopword list for other languages.
 		}
 		return 'id' === $lang ? $id > $en : $en > $id;
 	}

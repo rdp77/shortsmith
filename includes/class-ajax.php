@@ -4,8 +4,8 @@ namespace Shortsmith;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Endpoint AJAX admin: tes koneksi (AI, YouTube, email) dan kontrol job.
- * Tes memakai nilai yang sedang ada di form (belum disimpan) lewat Settings::override().
+ * Admin AJAX endpoints: connection tests (AI, YouTube, email) and job control.
+ * Tests use the current form values (not yet saved) via Settings::override().
  */
 class Ajax {
 	const NONCE = 'shortsmith_ajax';
@@ -33,7 +33,7 @@ class Ajax {
 		wp_send_json_success( [ 'ok' => $ok, 'title' => $title, 'lines' => $lines, 'details' => $details ] );
 	}
 
-	/* ---------- Tes ---------- */
+	/* ---------- Tests ---------- */
 
 	public static function handle_test_ai(): void {
 		self::guard();
@@ -91,7 +91,7 @@ class Ajax {
 		}
 		$vid = preg_replace( '/[^A-Za-z0-9_-]/', '', $vid );
 
-		// Alur sama dengan pipeline: transkrip Supadata dulu, AI hanya merapikan.
+		// Same flow as the pipeline: Supadata transcript first, AI only tidies it up.
 		$tr      = Supadata::fetch( $vid, (string) Settings::get( 'supadata_api_key' ), (string) Settings::get( 'supadata_mode' ), (string) Settings::get( 'supadata_lang' ) );
 		$langs   = Languages::targets();
 		$t0      = microtime( true );
@@ -117,7 +117,7 @@ class Ajax {
 		self::result( true, 'Tes video berhasil (tidak ada yang disimpan)', $lines, mb_substr( Quality_Gate::plain( reset( $parsed )['content_html'] ), 0, 1200 ) );
 	}
 
-	/** Daftar model dari GET {base}/models memakai nilai form (belum disimpan). */
+	/** Model list from GET {base}/models using the form values (not yet saved). */
 	public static function handle_list_models(): void {
 		self::guard();
 		self::apply_form();
@@ -237,7 +237,7 @@ class Ajax {
 		}
 	}
 
-	/** Ambil (atau ambil ulang) transkrip satu video dari daftar video. */
+	/** Fetch (or refetch) the transcript of one video from the video list. */
 	public static function handle_fetch_transcript(): void {
 		global $wpdb;
 		self::guard();
@@ -259,7 +259,7 @@ class Ajax {
 		}
 	}
 
-	/** Mengembalikan nilai secret tersimpan (hanya admin) agar tombol "Lihat" bisa menampilkannya. */
+	/** Returns the stored secret value (admins only) so the "Lihat" button can show it. */
 	public static function handle_reveal_secret(): void {
 		self::guard();
 		$key = sanitize_key( wp_unslash( $_POST['key'] ?? '' ) ); // phpcs:ignore WordPress.Security.NonceVerification
@@ -269,7 +269,7 @@ class Ajax {
 		wp_send_json_success( [ 'value' => (string) Settings::get( $key, '' ) ] );
 	}
 
-	/** Diagnosa Polylang: bahasa yang ada, pencocokan kode bahasa, dan kondisi post terakhir. */
+	/** Polylang diagnostics: available languages, language code matching, and the state of the latest posts. */
 	public static function handle_test_polylang(): void {
 		global $wpdb;
 		self::guard();
@@ -316,7 +316,7 @@ class Ajax {
 		self::result( $ok, $ok ? 'Polylang siap' : 'Polylang bermasalah', $lines );
 	}
 
-	/** Perbaiki bahasa dan hubungan terjemahan untuk satu video, atau semua video yang punya artikel ID + EN. */
+	/** Repairs language and translation links for one video, or for every video with ID + EN articles. */
 	public static function handle_repair_polylang(): void {
 		global $wpdb;
 		self::guard();
@@ -358,8 +358,8 @@ class Ajax {
 
 	/* ---------- Job ---------- */
 
-	/** Video yang boleh diproses langsung dari daftar (belum punya artikel). */
-	// "processing" ikut: tombol hanya aktif saat tidak ada run hidup (dicek lewat Lock), jadi status itu pasti sisa proses mati.
+	/** Videos that may be processed directly from the list (no article yet). */
+	// "processing" is included: the button is only active when no live run exists (checked via Lock), so that status must be left over from a dead process.
 	const PROCESSABLE = [ 'pending', 'processing', 'failed', 'needs_transcript', 'dryrun', 'duplicate', 'skipped' ];
 
 	/** @return array{0:string,1:string,2:string[]} [video_id, mode, langs]; mode: ai|plain|complete|'' */
@@ -370,7 +370,7 @@ class Ajax {
 		return [ (string) $vid, in_array( $mode, [ 'ai', 'plain', 'complete' ], true ) ? $mode : '', $langs ];
 	}
 
-	/** Siapkan satu video untuk diproses ulang. Mengembalikan pesan error atau '' jika siap. */
+	/** Prepares one video for reprocessing. Returns an error message, or '' when ready. */
 	private static function prepare_video( string $vid ): string {
 		global $wpdb;
 		$status = $wpdb->get_var( $wpdb->prepare( 'SELECT status FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', $vid ) ); // phpcs:ignore WordPress.DB.PreparedSQL
@@ -384,11 +384,11 @@ class Ajax {
 		return '';
 	}
 
-	/** Validasi permintaan "lengkapi bahasa". Mengembalikan pesan error atau ''. */
+	/** Validates a "complete languages" request. Returns an error message or ''. */
 	private static function check_complete( string $vid, array $langs ): string {
 		global $wpdb;
 		if ( '' === $vid ) {
-			return ''; // Semua video.
+			return ''; // All videos.
 		}
 		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', $vid ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
 		if ( ! $row ) {
@@ -435,7 +435,7 @@ class Ajax {
 		wp_send_json_success( [ 'started' => true ] );
 	}
 
-	/** Jalankan langsung di request ini (fallback jika WP-Cron tidak mengambil job). */
+	/** Runs directly in this request (fallback when WP-Cron does not pick up the job). */
 	public static function handle_run_sync(): void {
 		self::guard();
 		if ( Lock::held() ) {

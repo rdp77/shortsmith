@@ -4,8 +4,8 @@ namespace Shortsmith;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * F12: cek video yang sudah terbit. Jika dihapus/private atau judul berubah: tandai di log dan kirim email.
- * Artikel sengaja dibiarkan tidak berubah.
+ * F12: check already published videos. If deleted/private or the title changed: flag it in the log and send an email.
+ * Articles are deliberately left unchanged.
  */
 class Video_Watch {
 	public function check(): void {
@@ -44,7 +44,7 @@ class Video_Watch {
 				$this->set( (int) $row['id'], [ 'remote_title_hash' => $hash ] );
 			} elseif ( $hash !== $row['remote_title_hash'] ) {
 				$this->set( (int) $row['id'], [ 'remote_state' => 'changed', 'remote_title_hash' => $hash ] );
-				Notifier::notice( 'video_changed', 'Judul video diubah di YouTube setelah artikel terbit. Artikel dibiarkan.', [ 'judul_lama' => $row['title'], 'judul_baru' => $details[ $id ]['title'] ], $id );
+				Notifier::notice( 'video_changed', 'Judul video diubah di YouTube setelah artikel terbit. Artikel dibiarkan.', [ 'old_title' => $row['title'], 'new_title' => $details[ $id ]['title'] ], $id );
 			}
 		}
 	}

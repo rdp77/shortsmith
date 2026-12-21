@@ -4,15 +4,15 @@ namespace Shortsmith;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Kunci run di tabel options. INSERT IGNORE atomik di DB (add_option tidak, karena memakai
- * ON DUPLICATE KEY UPDATE), jadi dua cron yang terpicu bersamaan tidak bisa sama-sama lolos.
- * Nilai = timestamp detak terakhir. Pemegang memanggil touch() per video sehingga run panjang tidak
- * kehilangan kunci, sedangkan kunci milik proses yang mati dianggap basi setelah TTL.
- * Sengaja tidak memakai get_option() agar object cache tidak memberi nilai lama.
+ * Run lock in the options table. INSERT IGNORE is atomic in the DB (add_option is not, since it uses
+ * ON DUPLICATE KEY UPDATE), so two crons fired at the same time cannot both get through.
+ * Value = timestamp of the last heartbeat. The holder calls touch() per video so a long run does not
+ * lose the lock, while a lock owned by a dead process is considered stale after the TTL.
+ * Deliberately avoids get_option() so the object cache cannot return an old value.
  */
 class Lock {
 	const NAME = 'shortsmith_lock';
-	const TTL  = 2400; // 40 menit tanpa detak = proses pemegang dianggap mati.
+	const TTL  = 2400; // 40 minutes without a heartbeat = the holder process is considered dead.
 
 	public static function acquire(): bool {
 		global $wpdb;
@@ -26,15 +26,15 @@ class Lock {
 			return false;
 		}
 
-		// Ambil alih kunci basi. Syarat nilai lama mencegah dua proses mengambil alih bersamaan.
+		// Take over the stale lock. Matching the old value prevents two processes from taking over at once.
 		$taken = (bool) $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s AND option_value = %s", $now, self::NAME, $beat ) ); // phpcs:ignore WordPress.DB.PreparedSQL
 		if ( $taken ) {
-			Logger::warning( 'lock_stale', 'Kunci run lama basi (proses sebelumnya kemungkinan mati karena timeout atau fatal error) dan diambil alih.', '', [ 'detak_terakhir' => gmdate( 'c', $beat ) ] );
+			Logger::warning( 'lock_stale', 'Kunci run lama basi (proses sebelumnya kemungkinan mati karena timeout atau fatal error) dan diambil alih.', '', [ 'last_beat' => gmdate( 'c', $beat ) ] );
 		}
 		return $taken;
 	}
 
-	/** Perbarui detak supaya run panjang tidak dianggap mati. */
+	/** Refresh the heartbeat so a long run is not considered dead. */
 	public static function touch(): void {
 		global $wpdb;
 		$wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s", time(), self::NAME ) ); // phpcs:ignore WordPress.DB.PreparedSQL
@@ -45,12 +45,12 @@ class Lock {
 		$wpdb->delete( $wpdb->options, [ 'option_name' => self::NAME ] );
 	}
 
-	/** Ada run yang masih hidup. */
+	/** Whether a live run exists. */
 	public static function held(): bool {
 		return ! self::is_stale( self::beat(), time() );
 	}
 
-	/** Fungsi murni supaya mudah diuji. $beat 0 = tidak ada kunci. */
+	/** Pure function so it is easy to test. $beat 0 = no lock. */
 	public static function is_stale( int $beat, int $now ): bool {
 		return $now - $beat >= self::TTL;
 	}

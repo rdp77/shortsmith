@@ -4,8 +4,8 @@ namespace Shortsmith;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Notifikasi email. Setiap error langsung dikirim. Error identik dalam 1 jam digabung
- * (email pertama langsung terkirim, sisanya dihitung dan dilaporkan di email berikutnya).
+ * Email notifications. Every error is sent immediately. Identical errors within 1 hour are grouped
+ * (the first email goes out right away, the rest are counted and reported in the next email).
  */
 class Notifier {
 	const OPTION_STATE = 'shortsmith_err_state';
@@ -50,13 +50,13 @@ class Notifier {
 		set_transient( 'shortsmith_mail_failed', $error->get_error_message(), DAY_IN_SECONDS );
 	}
 
-	/** Error: dicatat ke log dan langsung dikirim lewat email. */
+	/** Error: logged and sent by email right away. */
 	public static function error( string $event, string $message, array $context = [], string $video_id = '' ): void {
 		Logger::error( $event, $message, $video_id, $context );
 		self::dispatch( 'ERROR', $event, $message, $context, $video_id );
 	}
 
-	/** Pemberitahuan non-error (video berubah, gate gagal, butuh transkrip, ringkasan run). */
+	/** Non-error notice (video changed, gate failed, transcript needed, run summary). */
 	public static function notice( string $event, string $message, array $context = [], string $video_id = '' ): void {
 		Logger::warning( $event, $message, $video_id, $context );
 		self::dispatch( 'INFO', $event, $message, $context, $video_id );
@@ -66,7 +66,7 @@ class Notifier {
 		return self::send( '[Shortsmith] Email tes', "Jika email ini sampai, pengaturan notifikasi sudah benar.\n\nSitus: " . home_url() );
 	}
 
-	/** Kunci penggabungan: ID video dan angka dibuang supaya satu penyebab yang sama dihitung sekali. */
+	/** Grouping key: video IDs and numbers are stripped so one shared cause is counted once. */
 	public static function group_key( string $event, string $message ): string {
 		$norm = preg_replace( '/[A-Za-z0-9_-]{11}|\d+/', '#', $message ) ?? $message;
 		return md5( $event . '|' . $norm );
@@ -77,7 +77,7 @@ class Notifier {
 		$state = (array) get_option( self::OPTION_STATE, [] );
 		$now   = time();
 
-		// Buang entri kedaluwarsa.
+		// Drop expired entries.
 		foreach ( $state as $k => $row ) {
 			if ( ( $row['until'] ?? 0 ) < $now && 0 === (int) ( $row['suppressed'] ?? 0 ) ) {
 				unset( $state[ $k ] );

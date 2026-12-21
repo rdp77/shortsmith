@@ -4,15 +4,15 @@ namespace Shortsmith;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Runner migrasi berurutan. Setiap file di /migrations mengembalikan ['up' => callable, 'down' => callable].
- * Nama file yang sudah dijalankan disimpan di option shortsmith_migrations.
+ * Sequential migration runner. Each file in /migrations returns ['up' => callable, 'down' => callable].
+ * Names of applied files are stored in the shortsmith_migrations option.
  */
 class Migrator {
 	const OPTION_APPLIED = 'shortsmith_migrations';
 	const OPTION_VERSION = 'shortsmith_db_version';
 	const OPTION_ERROR   = 'shortsmith_migration_error';
 
-	/** @return string[] semua nama migrasi, berurutan. */
+	/** @return string[] all migration names, in order. */
 	public static function all(): array {
 		$files = glob( SHORTSMITH_DIR . 'migrations/*.php' ) ?: [];
 		sort( $files );
@@ -28,8 +28,8 @@ class Migrator {
 	}
 
 	/**
-	 * Jalankan hanya jika versi DB berbeda dari versi plugin. Dipanggil tiap request, jadi sengaja tanpa
-	 * scan folder migrations/: migrasi baru wajib disertai kenaikan SHORTSMITH_VERSION.
+	 * Run only when the DB version differs from the plugin version. Called on every request, so it deliberately
+	 * skips scanning migrations/: a new migration must come with a SHORTSMITH_VERSION bump.
 	 */
 	public static function maybe_run(): void {
 		if ( get_option( self::OPTION_VERSION ) === SHORTSMITH_VERSION ) {
@@ -38,7 +38,7 @@ class Migrator {
 		self::run();
 	}
 
-	/** @return string[] migrasi yang baru dijalankan. */
+	/** @return string[] migrations run just now. */
 	public static function run(): array {
 		$applied = self::applied();
 		$ran     = [];
@@ -52,7 +52,7 @@ class Migrator {
 				$ran[] = $name;
 			} catch ( \Throwable $e ) {
 				update_option( self::OPTION_ERROR, $name . ': ' . $e->getMessage(), false );
-				Logger::error( 'migration_failed', "Migrasi {$name} gagal: " . $e->getMessage(), '', Logger::exception_context( $e, [ 'sudah_jalan' => $ran ] ) );
+				Logger::error( 'migration_failed', "Migrasi {$name} gagal: " . $e->getMessage(), '', Logger::exception_context( $e, [ 'already_ran' => $ran ] ) );
 				return $ran;
 			}
 		}
@@ -62,7 +62,7 @@ class Migrator {
 		return $ran;
 	}
 
-	/** Batalkan migrasi terakhir (dipakai WP-CLI: wp shortsmith migrate --rollback). */
+	/** Roll back the last migration (used by WP-CLI: wp shortsmith migrate --rollback). */
 	public static function rollback(): ?string {
 		$applied = self::applied();
 		$last    = array_pop( $applied );

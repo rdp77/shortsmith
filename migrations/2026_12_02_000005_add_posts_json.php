@@ -1,8 +1,8 @@
 <?php
 /**
- * Migration 000005: kolom posts_json (bahasa => ID post) agar satu video bisa punya artikel di banyak bahasa.
- * Kolom post_id_id dan post_id_en tetap dipertahankan dan disinkronkan untuk kompatibilitas.
- * Baris lama diisi dari kedua kolom tersebut.
+ * Migration 000005: posts_json column (language => post ID) so one video can have articles in many languages.
+ * The post_id_id and post_id_en columns are kept and synced for compatibility.
+ * Existing rows are backfilled from those two columns.
  */
 
 return [

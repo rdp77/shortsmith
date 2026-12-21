@@ -1,7 +1,7 @@
 /* Shortsmith admin
- * Sistem: plum (tinta) + violet (aksi) + spektrum "tempa" coral > saffron > teal > violet.
- * Spektrum hanya dipakai di garis header dan progress bar. Permukaan plum = tempat aksi dijalankan/disimpan (job, save bar).
- * Warna status selalu berpasangan dengan teks. Semua nilai lewat token --ss-*.
+ * System: plum (ink) + violet (action) + "forge" spectrum coral > saffron > teal > violet.
+ * The spectrum is only used on the header rule and the progress bar. Plum surface = where actions run/save (job, save bar).
+ * Status colors always pair with text. Every value goes through --ss-* tokens.
  */
 .ss-wrap{
 	--ss-ink:#241a3d;--ss-ink-2:#3d3557;--ss-muted:#5d5873;
@@ -25,7 +25,7 @@
 .ss-help{margin:4px 0 0;color:var(--ss-muted);font-size:12.5px;line-height:1.55;max-width:80ch}
 .ss-inline{display:inline}
 
-/* Kontrol form: satu gaya untuk semua input, select, dan textarea. Konteks hanya mengatur lebar. */
+/* Form controls: one style for every input, select, and textarea. Context only sets the width. */
 .ss-wrap :is(input[type=text],input[type=url],input[type=email],input[type=number],input[type=password],input[type=search],select,textarea){min-height:var(--ss-control-h);margin:0;padding:6px 12px;border:1px solid var(--ss-line-strong);border-radius:8px;background-color:#fff;color:var(--ss-plum);font-family:inherit;font-size:13px;line-height:1.5;box-shadow:none}
 .ss-wrap select{padding-right:30px}
 .ss-wrap textarea{min-height:96px;line-height:1.6}
@@ -33,7 +33,7 @@
 .ss-wrap :is(input,select,textarea):focus{border-color:var(--ss-accent);box-shadow:0 0 0 1px var(--ss-accent);outline:0}
 .ss-wrap :is(input,select,textarea):disabled{background-color:var(--ss-canvas);color:var(--ss-muted)}
 
-/* Tombol WP di dalam plugin: satu bentuk, tiga ukuran, violet untuk aksi utama */
+/* WP buttons inside the plugin: one shape, three sizes, violet for the primary action */
 .wp-core-ui .ss-wrap .button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:var(--ss-control-h);padding:0 14px;line-height:1.3;border-radius:8px;border-color:var(--ss-line-strong);background:var(--ss-surface);color:var(--ss-ink);font-weight:500}
 .wp-core-ui .ss-wrap .button-small{min-height:30px;padding:0 10px;font-size:12px}
 .wp-core-ui .ss-wrap .button-large{min-height:46px;padding:0 20px;font-size:14px}
@@ -42,19 +42,19 @@
 .wp-core-ui .ss-wrap .button-primary:hover{border-color:var(--ss-accent-ink);background:var(--ss-accent-ink);color:#fff}
 .wp-core-ui .ss-wrap .button:disabled,.wp-core-ui .ss-wrap .button[disabled]{opacity:.55}
 
-/* Header: judul tebal + garis spektrum sebagai identitas */
+/* Header: bold title + spectrum rule as identity */
 .ss-hero{display:flex;justify-content:space-between;align-items:flex-end;gap:12px 24px;flex-wrap:wrap;margin:20px 0 22px;padding:0 0 16px;border-bottom:4px solid;border-image:var(--ss-spectrum) 1}
 .ss-hero h1{margin:0;padding:0;font-size:30px;font-weight:800;line-height:1.15;letter-spacing:-.02em}
 .ss-hero p{margin:6px 0 0;max-width:68ch;color:var(--ss-muted);font-size:14px}
 .ss-hero__meta{display:flex;gap:8px;align-items:center}
 
-/* Card: datar, garis tipis; hierarki lewat permukaan, bukan bayangan */
+/* Card: flat, thin border; hierarchy through surfaces, not shadows */
 .ss-card{background:var(--ss-surface);border:1px solid var(--ss-line);border-radius:var(--ss-r-lg);padding:20px 22px;margin:0 0 18px}
 .ss-card__head{display:flex;justify-content:space-between;align-items:center;gap:8px 16px;flex-wrap:wrap;margin:0 0 14px}
 .ss-card__head h2{margin:0;padding:0;font-size:17px;font-weight:750;letter-spacing:-.01em}
 .ss-card__head .ss-help{margin:0}
 
-/* Permukaan plum: job dan save bar. Token diganti, komponen di dalamnya tetap sama. */
+/* Plum surface: job and save bar. Tokens are swapped, the components inside stay the same. */
 .ss-job,.ss-savebar{
 	--ss-ink:#fff;--ss-ink-2:#ece8f8;--ss-muted:#cbc3ea;--ss-surface:rgba(255,255,255,.06);
 	--ss-line:rgba(255,255,255,.18);--ss-line-soft:rgba(255,255,255,.1);--ss-line-strong:rgba(255,255,255,.4);
@@ -111,7 +111,7 @@
 .ss-switch input:checked+.ss-switch__track::after{transform:translateX(20px)}
 .ss-switch input:focus-visible+.ss-switch__track{outline:2px solid var(--ss-focus);outline-offset:2px}
 
-/* Badge dan chip: warna selalu berpasangan dengan teks */
+/* Badges and chips: color always paired with text */
 .ss-badge,.ss-chip{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border:1px solid transparent;border-radius:999px;font-size:11.5px;font-weight:650;line-height:1.5;white-space:nowrap;background:var(--ss-neutral-soft);color:var(--ss-neutral)}
 .ss-badge::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
 .ss-badge--neutral{background:var(--ss-neutral-soft);color:var(--ss-neutral)}
@@ -121,7 +121,7 @@
 .ss-badge--danger,.ss-chip--bad{background:var(--ss-bad-soft);color:var(--ss-bad)}
 .ss-badges{display:flex;flex-wrap:wrap;gap:6px}
 
-/* Badge bahasa artikel */
+/* Article language badges */
 .ss-langs{display:flex;flex-wrap:wrap;gap:6px}
 .ss-lang{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:3px 9px;border-radius:8px;border:1px solid transparent;font-size:12px;font-weight:700;text-decoration:none;line-height:1.5}
 .ss-lang small{font-weight:500;font-size:11px}
@@ -132,7 +132,7 @@ a.ss-lang:hover{border-color:currentColor}
 .ss-lang--neutral{background:var(--ss-neutral-soft);color:var(--ss-neutral)}
 .ss-lang--missing{background:var(--ss-surface);color:var(--ss-muted);border:1px dashed var(--ss-line-strong)}
 
-/* Kotak uji */
+/* Test box */
 .ss-test{margin:0 0 18px;padding:18px 22px;border:1px solid var(--ss-accent-line);border-radius:var(--ss-r-lg);background:var(--ss-accent-soft)}
 .ss-test h3{margin:0;font-size:14px;font-weight:700}
 .ss-test__row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}
@@ -145,7 +145,7 @@ a.ss-lang:hover{border-color:currentColor}
 .ss-result ul{margin:0;padding-left:18px;list-style:disc}
 .ss-result pre{margin:8px 0 0;padding:10px;background:var(--ss-canvas);border-radius:var(--ss-r-sm);white-space:pre-wrap;max-height:220px;overflow:auto;font-size:12px}
 
-/* Filter: titik warna per status, selalu dengan label */
+/* Filter: colored dot per status, always with a label */
 .ss-filters{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 14px}
 .ss-filter{--dot:transparent;display:inline-flex;align-items:center;gap:7px;min-height:var(--ss-control-h);padding:5px 12px;border:1px solid var(--ss-line);border-radius:999px;background:#fff;color:var(--ss-ink-2);text-decoration:none;font-size:12.5px;font-weight:550}
 .ss-filter::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--dot)}
@@ -165,7 +165,7 @@ a.ss-lang:hover{border-color:currentColor}
 .ss-search{display:flex;gap:6px;flex:0 1 380px}
 .ss-search input[type=search]{flex:1;min-width:0}
 
-/* Tabel */
+/* Tables */
 .ss-tablewrap{overflow-x:auto;border:1px solid var(--ss-line);border-radius:var(--ss-r)}
 .ss-table{width:100%;border-collapse:collapse;table-layout:fixed;background:#fff;font-size:13px}
 .ss-table thead th{position:sticky;top:0;padding:10px 14px;text-align:left;font-size:12px;font-weight:650;color:var(--ss-ink-2);background:var(--ss-canvas);border-bottom:1px solid var(--ss-line)}
@@ -181,7 +181,7 @@ a.ss-lang:hover{border-color:currentColor}
 .ss-kv td{padding:9px 0;overflow-wrap:anywhere}
 .ss-kv tr+tr>*{border-top:1px solid var(--ss-line-soft)}
 
-/* Tabel video */
+/* Video table */
 .ss-table--videos .c-video{width:31%}
 .ss-table--videos .c-status{width:17%}
 .ss-table--videos .c-trans{width:11%}
@@ -207,7 +207,7 @@ a.ss-lang:hover{border-color:currentColor}
 .ss-tr-sub textarea{width:100%;min-height:120px;margin:8px 0}
 .ss-pre{margin:8px 0 0;white-space:pre-wrap;max-height:260px;overflow:auto;font-size:12.5px;line-height:1.6}
 
-/* Tabel log */
+/* Log table */
 .ss-table--logs .c-time{width:110px}
 .ss-table--logs .c-level{width:110px}
 .ss-table--logs .c-event{width:170px}
@@ -224,7 +224,7 @@ a.ss-lang:hover{border-color:currentColor}
 .ss-pager nav{display:flex;gap:4px;flex-wrap:wrap}
 .ss-pager .ss-help{margin:0}
 
-/* Save bar (permukaan plum, lihat atas) */
+/* Save bar (plum surface, see above) */
 .ss-savebar{position:sticky;bottom:12px;z-index:5;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:8px 0 0;padding:12px 16px;border:1px solid;border-radius:12px;box-shadow:0 8px 24px rgba(36,26,61,.22)}
 .ss-savebar .ss-help{margin:0}
 
@@ -237,7 +237,7 @@ a.ss-lang:hover{border-color:currentColor}
 .ss-changelog li{margin:4px 0;line-height:1.55}
 .ss-changelog li::marker{color:var(--ss-accent)}
 
-/* Tablet dan ponsel: tabel jadi kartu bertumpuk, tanpa scroll horizontal */
+/* Tablet and phone: tables become stacked cards, no horizontal scroll */
 @media (max-width:960px){
 	.ss-tablewrap{overflow:visible;border:0}
 	.ss-table,.ss-table tbody,.ss-table tr,.ss-table td{display:block;width:100%}

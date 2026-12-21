@@ -1,6 +1,6 @@
 <?php
 /**
- * Migration 000002: tabel log (event, error, peringatan).
+ * Migration 000002: logs table (events, errors, warnings).
  */
 
 return [
