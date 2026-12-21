@@ -337,7 +337,7 @@ class Admin {
 			if ( 'all' !== $g && empty( $counts[ $g ] ) ) {
 				continue;
 			}
-			echo '<a class="ss-filter' . ( $g === $group ? ' is-active" aria-current="page' : '' ) . '" href="' . esc_url( add_query_arg( [ 'page' => 'shortsmith', 'group' => $g ], admin_url( 'admin.php' ) ) ) . '">' . esc_html( $lbl ) . ' <span>' . (int) $counts[ $g ] . '</span></a>';
+			echo '<a class="ss-filter ss-filter--' . esc_attr( $g ) . ( $g === $group ? ' is-active" aria-current="page' : '' ) . '" href="' . esc_url( add_query_arg( [ 'page' => 'shortsmith', 'group' => $g ], admin_url( 'admin.php' ) ) ) . '">' . esc_html( $lbl ) . ' <span>' . (int) $counts[ $g ] . '</span></a>';
 		}
 		echo '</nav>';
 
@@ -670,7 +670,7 @@ class Admin {
 		echo '<div class="ss-card"><div class="ss-toolbar"><nav class="ss-filters" aria-label="Filter level log">';
 		foreach ( [ '' => 'Semua', 'error' => 'Error', 'warning' => 'Peringatan', 'info' => 'Info' ] as $k => $lbl ) {
 			$n = '' === $k ? array_sum( $counts ) : $counts[ $k ];
-			echo '<a class="ss-filter' . ( $level === $k ? ' is-active" aria-current="page' : '' ) . '" href="' . esc_url( add_query_arg( array_merge( $base, [ 'level' => $k ] ), admin_url( 'admin.php' ) ) ) . '">' . esc_html( $lbl ) . ' <span>' . (int) $n . '</span></a>';
+			echo '<a class="ss-filter ss-filter--' . esc_attr( $k ) . ( $level === $k ? ' is-active" aria-current="page' : '' ) . '" href="' . esc_url( add_query_arg( array_merge( $base, [ 'level' => $k ] ), admin_url( 'admin.php' ) ) ) . '">' . esc_html( $lbl ) . ' <span>' . (int) $n . '</span></a>';
 		}
 		echo '</nav><form method="get" class="ss-search" role="search"><input type="hidden" name="page" value="shortsmith-logs"><input type="hidden" name="level" value="' . esc_attr( $level ) . '"><input type="search" name="q" aria-label="Cari log" value="' . esc_attr( $q ) . '" placeholder="Cari pesan, event, atau ID video"><button class="button">Cari</button></form></div>';
 

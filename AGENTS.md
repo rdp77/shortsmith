@@ -20,6 +20,9 @@ Setiap perubahan wajib reusable, maintainable, readable, dan tidak lebih komplek
 Tampilan harus konsisten di semua halaman admin.
 
 - **Token, bukan nilai mentah.** Warna, radius, dan shadow pakai variabel `--ss-*` di `.ss-wrap` (`assets/admin.css`). Tambah token baru di sana kalau perlu, jangan hardcode hex di komponen.
+- **Palet:** plum `--ss-plum` (tinta dan permukaan gelap), violet `--ss-accent` (aksi utama), dan spektrum `--ss-spectrum` (coral, saffron, teal, violet). Spektrum hanya untuk garis header dan progress bar, jangan dipakai sebagai dekorasi lain.
+- **Permukaan plum** khusus untuk tempat aksi dijalankan atau disimpan (`.ss-job`, `.ss-savebar`). Di sana tombol utama berwarna saffron. Komponen baru di permukaan gelap cukup menimpa token `--ss-*`, bukan menulis ulang style.
+- **Kartu datar** tanpa bayangan. Hierarki lewat permukaan dan ukuran judul, bukan shadow atau gradient.
 - **Komponen yang ada dipakai ulang:** `.ss-card`, `.ss-card__head`, `.ss-hero`, `.ss-actions`, `.ss-help`, `.ss-muted`, `.ss-progress`, badge via `Admin::badge()` / `status_badge()` / `level_badge()`.
 - **Tone badge terbatas:** `neutral`, `info`, `success`, `warn`, `danger`. Status selalu ada teks, tidak hanya warna.
 - **Prefix class `ss-`** dengan pola BEM (`.ss-block__elem--mod`). Semua style di-scope ke `.ss-wrap` agar tidak bocor ke admin WP.
