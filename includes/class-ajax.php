@@ -215,7 +215,7 @@ class Ajax {
 				$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', $vid ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
 			}
 			if ( $row && '' === trim( (string) $row['transcript'] ) ) {
-				$wpdb->update( Db::table( 'videos' ), [ 'transcript' => $r['text'], 'transcript_lang' => $r['lang'], 'transcript_source' => 'supadata', 'transcript_at' => Db::now(), 'updated_at' => Db::now() ], [ 'video_id' => $vid ] );
+				Db::update( 'videos', [ 'transcript' => $r['text'], 'transcript_lang' => $r['lang'], 'transcript_source' => 'supadata', 'transcript_at' => Db::now() ], [ 'video_id' => $vid ] );
 				$saved = true;
 			}
 
@@ -359,7 +359,8 @@ class Ajax {
 	/* ---------- Job ---------- */
 
 	/** Video yang boleh diproses langsung dari daftar (belum punya artikel). */
-	const PROCESSABLE = [ 'pending', 'failed', 'needs_transcript', 'dryrun', 'duplicate', 'skipped' ];
+	// "processing" ikut: tombol hanya aktif saat tidak ada run hidup (dicek lewat Lock), jadi status itu pasti sisa proses mati.
+	const PROCESSABLE = [ 'pending', 'processing', 'failed', 'needs_transcript', 'dryrun', 'duplicate', 'skipped' ];
 
 	/** @return array{0:string,1:string,2:string[]} [video_id, mode, langs]; mode: ai|plain|complete|'' */
 	private static function target(): array {
@@ -405,8 +406,7 @@ class Ajax {
 
 	public static function handle_run_start(): void {
 		self::guard();
-		$p = Progress::get();
-		if ( $p['running'] ) {
+		if ( Lock::held() ) {
 			wp_send_json_success( [ 'started' => false, 'message' => 'Job sedang berjalan.' ] );
 		}
 
@@ -438,6 +438,9 @@ class Ajax {
 	/** Jalankan langsung di request ini (fallback jika WP-Cron tidak mengambil job). */
 	public static function handle_run_sync(): void {
 		self::guard();
+		if ( Lock::held() ) {
+			wp_send_json_success( [ 'stats' => [], 'message' => 'Job sedang berjalan.' ] );
+		}
 		ignore_user_abort( true );
 		@set_time_limit( 0 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
 

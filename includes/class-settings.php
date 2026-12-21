@@ -15,6 +15,9 @@ class Settings {
 
 	private static ?array $cache = null;
 
+	/** Skema statis, dibangun sekali per request (dipanggil berkali-kali lewat defaults() dan secret_keys()). */
+	private static ?array $schema_cache = null;
+
 	public static function sections(): array {
 		return [
 			'youtube'    => 'YouTube',
@@ -27,6 +30,9 @@ class Settings {
 	}
 
 	public static function schema(): array {
+		if ( null !== self::$schema_cache ) {
+			return self::$schema_cache;
+		}
 		$days = [ 0 => 'Minggu', 1 => 'Senin', 2 => 'Selasa', 3 => 'Rabu', 4 => 'Kamis', 5 => 'Jumat', 6 => 'Sabtu' ];
 
 		$schema = [
@@ -103,6 +109,7 @@ class Settings {
 			$schema[ $k ]['show_if'] = $cond;
 		}
 
+		self::$schema_cache = $schema;
 		return $schema;
 	}
 

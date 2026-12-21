@@ -10,7 +10,8 @@ class Http {
 	 * @throws \RuntimeException Kode exception = status HTTP (0 untuk error jaringan).
 	 */
 	public static function json( string $method, string $url, array $headers = [], $body = null, int $timeout = 120, int $attempts = 3, array $mask = [] ): array {
-		$last = new \RuntimeException( 'Permintaan HTTP gagal.' );
+		$host = (string) wp_parse_url( $url, PHP_URL_HOST ); // Disebut di pesan error supaya jelas layanan mana yang gagal.
+		$last = new \RuntimeException( "Permintaan HTTP ke {$host} gagal." );
 
 		for ( $i = 1; $i <= $attempts; $i++ ) {
 			$args = [
@@ -25,7 +26,7 @@ class Http {
 			$res = wp_remote_request( $url, $args );
 
 			if ( is_wp_error( $res ) ) {
-				$last = new \RuntimeException( self::mask( 'Error jaringan: ' . $res->get_error_message(), $mask ), 0 );
+				$last = new \RuntimeException( self::mask( "Error jaringan ke {$host}: " . $res->get_error_message(), $mask ), 0 );
 			} else {
 				$code = (int) wp_remote_retrieve_response_code( $res );
 				$raw  = (string) wp_remote_retrieve_body( $res );
@@ -33,18 +34,19 @@ class Http {
 				if ( $code >= 200 && $code < 300 ) {
 					$data = json_decode( $raw, true );
 					if ( ! is_array( $data ) ) {
-						throw new \RuntimeException( 'Respons bukan JSON valid.' );
+						throw new \RuntimeException( self::mask( "Respons {$host} (HTTP {$code}) bukan JSON valid: " . mb_substr( trim( wp_strip_all_tags( $raw ) ), 0, 200 ), $mask ) );
 					}
 					return $data;
 				}
 
-				$last = new \RuntimeException( self::mask( "HTTP {$code}: " . self::extract_error( $raw ), $mask ), $code );
+				$last = new \RuntimeException( self::mask( "HTTP {$code} dari {$host}: " . self::extract_error( $raw ), $mask ), $code );
 				if ( 429 !== $code && $code < 500 ) {
 					throw $last; // Error 4xx lain bersifat permanen, jangan diulang.
 				}
 			}
 
 			if ( $i < $attempts ) {
+				Logger::warning( 'http_retry', "Percobaan {$i}/{$attempts} gagal, diulang dalam " . ( 2 ** $i ) . ' detik: ' . $last->getMessage(), '', [ 'method' => $method, 'host' => $host, 'kode' => $last->getCode() ] );
 				sleep( 2 ** $i );
 			}
 		}

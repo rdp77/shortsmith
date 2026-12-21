@@ -50,8 +50,6 @@ class Video_Watch {
 	}
 
 	private function set( int $id, array $data ): void {
-		global $wpdb;
-		$data['updated_at'] = Db::now();
-		$wpdb->update( Db::table( 'videos' ), $data, [ 'id' => $id ] );
+		Db::update( 'videos', $data, [ 'id' => $id ] );
 	}
 }

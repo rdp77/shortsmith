@@ -25,15 +25,13 @@ class Transcripts {
 		$vid = (string) $row['video_id'];
 		$r   = Supadata::fetch( $vid, $key, (string) Settings::get( 'supadata_mode' ), (string) Settings::get( 'supadata_lang' ) );
 
-		global $wpdb;
-		$wpdb->update(
-			Db::table( 'videos' ),
+		Db::update(
+			'videos',
 			[
 				'transcript'        => $r['text'],
 				'transcript_lang'   => $r['lang'],
 				'transcript_source' => 'supadata',
 				'transcript_at'     => Db::now(),
-				'updated_at'        => Db::now(),
 			],
 			[ 'video_id' => $vid ]
 		);

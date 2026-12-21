@@ -212,5 +212,21 @@ t( 'prompt: aturan humanizer ada', str_contains( $sys, 'humanizer' ) && str_cont
 t( 'prompt: minimum SEO dipaksa walau setting lama lebih kecil', str_contains( $sys, 'minimal 600 kata' ), true );
 t( 'settings: batas bawah SEO', Shortsmith\Settings::min_words() >= Shortsmith\Settings::SEO_MIN_WORDS, true );
 
+// ---- Lock: kunci basi setelah TTL tanpa detak
+t( 'lock: tanpa kunci (0) dianggap basi', Shortsmith\Lock::is_stale( 0, 1000000 ), true );
+t( 'lock: detak baru masih hidup', Shortsmith\Lock::is_stale( 1000000, 1000000 + 60 ), false );
+t( 'lock: lewat TTL basi', Shortsmith\Lock::is_stale( 1000000, 1000000 + Shortsmith\Lock::TTL ), true );
+
+// ---- Logger::exception_context
+$ctx = Shortsmith\Logger::exception_context( new \RuntimeException( 'x', 429 ), [ 'langkah' => 'generate_ai' ] );
+t( 'log: kelas exception', $ctx['exception'], 'RuntimeException' );
+t( 'log: kode HTTP', $ctx['kode'], 429 );
+t( 'log: langkah ikut', $ctx['langkah'], 'generate_ai' );
+t( 'log: lokasi relatif tanpa path server', str_starts_with( $ctx['lokasi'], 'run.php:' ), true );
+
+// ---- Settings::schema di-cache tapi isinya sama
+t( 'settings: schema cache konsisten', Shortsmith\Settings::schema() === Shortsmith\Settings::schema(), true );
+t( 'settings: secret keys', in_array( 'youtube_api_key', Shortsmith\Settings::secret_keys(), true ), true );
+
 echo "\n{$pass} lulus, {$fail} gagal\n";
 exit( $fail > 0 ? 1 : 0 );

@@ -8,8 +8,6 @@ defined( 'ABSPATH' ) || exit;
  * deteksi duplikasi, buat artikel (dengan AI atau langsung dari transkrip), quality gate, terbitkan.
  */
 class Pipeline {
-	const LOCK = 'shortsmith_lock';
-
 	private Duplicate_Detector $dups;
 	private Publisher $publisher;
 
@@ -25,58 +23,95 @@ class Pipeline {
 	 * @return array<string,int> statistik per status.
 	 */
 	public function run( bool $dry = false, string $only = '', ?bool $use_ai = null ): array {
-		$stats = [];
 		if ( '' === $only ) {
 			update_option( 'shortsmith_last_attempt', time(), false ); // Bukti cron terpicu, sukses atau tidak.
 		}
 
-		if ( get_transient( self::LOCK ) ) {
-			Logger::info( 'run_locked', 'Run dilewati karena run lain masih berjalan.' );
-			return $stats;
-		}
-		set_transient( self::LOCK, 1, 30 * MINUTE_IN_SECONDS );
-		@set_time_limit( 0 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
-		Progress::start( $dry, $only );
+		[ $stats, $ok ] = $this->locked(
+			'run',
+			$dry,
+			$only,
+			function ( array &$stats ) use ( $dry, $only, $use_ai ): bool {
+				$this->recover_stuck();
+				$ai_now = $use_ai ?? ! empty( Settings::get( 'ai_enabled' ) );
+				Logger::info( 'run_start', ( $dry ? 'Dry-run' : 'Run' ) . ( $only ? " untuk video {$only}" : '' ) . ( $ai_now ? ' (dengan AI)' : ' (tanpa AI)' ) . ' dimulai.' );
 
-		$ok = true;
-		try {
-			$ai_now = $use_ai ?? ! empty( Settings::get( 'ai_enabled' ) );
-			Logger::info( 'run_start', ( $dry ? 'Dry-run' : 'Run' ) . ( $only ? " untuk video {$only}" : '' ) . ( $ai_now ? ' (dengan AI)' : ' (tanpa AI)' ) . ' dimulai.' );
+				$ok = true;
+				if ( '' === $only ) {
+					Progress::merge( [ 'message' => 'Mengambil feed YouTube dan mendeteksi video baru...' ] );
+					$ok = $this->discover();
+				}
 
-			if ( '' === $only ) {
-				Progress::merge( [ 'message' => 'Mengambil feed YouTube dan mendeteksi video baru...' ] );
-				$ok = $this->discover();
+				$queue = $this->queue( $only );
+				Progress::merge( [ 'total' => count( $queue ), 'message' => $queue ? 'Memproses antrean...' : 'Tidak ada video untuk diproses.' ] );
+
+				foreach ( $queue as $i => $row ) {
+					Lock::touch();
+					Progress::merge( [ 'processed' => $i, 'message' => 'Memproses: ' . ( $row['title'] ?: $row['video_id'] ) ] );
+					$status           = $this->process( $row, $dry, $use_ai );
+					$stats[ $status ] = ( $stats[ $status ] ?? 0 ) + 1;
+					Progress::merge( [ 'processed' => $i + 1, 'stats' => $stats ] );
+				}
+
+				if ( '' === $only ) {
+					$this->watch();
+					$this->summary( $stats, $dry );
+				}
+
+				Logger::info( 'run_end', 'Run selesai.', '', $stats );
+				return $ok;
 			}
-
-			$queue = $this->queue( $only );
-			Progress::merge( [ 'total' => count( $queue ), 'message' => $queue ? 'Memproses antrean...' : 'Tidak ada video untuk diproses.' ] );
-
-			foreach ( $queue as $i => $row ) {
-				Progress::merge( [ 'processed' => $i, 'message' => 'Memproses: ' . ( $row['title'] ?: $row['video_id'] ) ] );
-				$status           = $this->process( $row, $dry, $use_ai );
-				$stats[ $status ] = ( $stats[ $status ] ?? 0 ) + 1;
-				Progress::merge( [ 'processed' => $i + 1, 'stats' => $stats ] );
-			}
-
-			if ( '' === $only ) {
-				$this->watch();
-				$this->summary( $stats, $dry );
-			}
-
-			Logger::info( 'run_end', 'Run selesai.', '', $stats );
-		} catch ( \Throwable $e ) {
-			$ok = false;
-			Notifier::error( 'run_crashed', 'Run berhenti karena error tak terduga: ' . $e->getMessage(), [ 'exception' => get_class( $e ) ] );
-		} finally {
-			delete_transient( self::LOCK );
-			Progress::finish( $stats, $ok );
-		}
+		);
 
 		if ( $ok && '' === $only ) {
 			update_option( 'shortsmith_last_run', time(), false );
 			$this->heartbeat();
 		}
 		return $stats;
+	}
+
+	/**
+	 * Jalankan $work di bawah kunci run, dengan progres dan penanganan crash yang sama untuk run dan lengkapi bahasa.
+	 *
+	 * @param string                        $kind run | complete (dipakai di nama event log).
+	 * @param callable(array &$stats): bool $work Mengembalikan false jika tidak sukses.
+	 * @return array{0:array<string,int>,1:bool} [statistik, sukses]
+	 */
+	private function locked( string $kind, bool $dry, string $only, callable $work ): array {
+		$stats = [];
+		if ( ! Lock::acquire() ) {
+			Logger::info( 'run_locked', 'Dilewati karena run lain masih berjalan.', $only, [ 'jenis' => $kind ] );
+			return [ $stats, false ];
+		}
+		@set_time_limit( 0 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+		Progress::start( $dry, $only );
+
+		$ok = false;
+		try {
+			$ok = $work( $stats );
+		} catch ( \Throwable $e ) {
+			$label = 'complete' === $kind ? 'Melengkapi bahasa' : 'Run';
+			Notifier::error( "{$kind}_crashed", "{$label} berhenti karena error tak terduga: " . $e->getMessage(), Logger::exception_context( $e, [ 'statistik' => $stats ] ), $only );
+		} finally {
+			Lock::release();
+			Progress::finish( $stats, $ok );
+		}
+		return [ $stats, $ok ];
+	}
+
+	/**
+	 * Baris "processing" saat kunci baru didapat adalah sisa proses yang mati di tengah jalan (timeout, fatal error).
+	 * Tanpa ini video tertahan selamanya: antrean dan tombol admin tidak mengambil status processing.
+	 */
+	private function recover_stuck(): void {
+		global $wpdb;
+		$t   = Db::table( 'videos' );
+		$ids = (array) $wpdb->get_col( "SELECT video_id FROM {$t} WHERE status = 'processing'" ); // phpcs:ignore WordPress.DB.PreparedSQL
+		if ( ! $ids ) {
+			return;
+		}
+		$wpdb->query( $wpdb->prepare( "UPDATE {$t} SET status = 'failed', error = %s, updated_at = %s WHERE status = 'processing'", 'Proses sebelumnya terhenti di tengah jalan (timeout atau fatal error PHP). Dicoba ulang otomatis.', Db::now() ) ); // phpcs:ignore WordPress.DB.PreparedSQL
+		Notifier::error( 'stuck_recovered', count( $ids ) . ' video tertahan di status processing karena run sebelumnya mati, dikembalikan ke failed agar dicoba ulang. Periksa error_log PHP server untuk penyebabnya.', [ 'video_ids' => $ids ] );
 	}
 
 	/** Cari video baru di RSS, simpan sebagai baris pending (Shorts) atau skipped (bukan Shorts). */
@@ -92,11 +127,12 @@ class Pipeline {
 		try {
 			$feed = Youtube::fetch_feed( (string) $s['channel_id'] );
 		} catch ( \Throwable $e ) {
-			Notifier::error( 'feed_failed', $e->getMessage() );
+			Notifier::error( 'feed_failed', 'RSS YouTube gagal diambil: ' . $e->getMessage(), Logger::exception_context( $e, [ 'channel_id' => $s['channel_id'] ] ) );
 			return false;
 		}
 
-		$new = array_values( array_filter( $feed, fn( $v ) => ! $this->dups->seen( $v['video_id'] ) ) );
+		$fresh = $this->dups->unseen( array_column( $feed, 'video_id' ) );
+		$new   = array_values( array_filter( $feed, fn( $v ) => in_array( $v['video_id'], $fresh, true ) ) );
 		if ( ! $new ) {
 			Logger::info( 'no_new_videos', 'Tidak ada video baru di feed.' );
 			return true;
@@ -105,7 +141,7 @@ class Pipeline {
 		try {
 			$details = Youtube::fetch_details( array_column( $new, 'video_id' ), (string) $s['youtube_api_key'] );
 		} catch ( \Throwable $e ) {
-			Notifier::error( 'youtube_api_failed', 'YouTube Data API gagal: ' . $e->getMessage() );
+			Notifier::error( 'youtube_api_failed', 'YouTube Data API gagal: ' . $e->getMessage(), Logger::exception_context( $e, [ 'video_ids' => array_column( $new, 'video_id' ) ] ) );
 			return false;
 		}
 
@@ -120,7 +156,7 @@ class Pipeline {
 			$is_short = $det['duration'] > 0 && $det['duration'] <= Youtube::SHORTS_MAX_SECONDS;
 			$title    = '' !== $det['title'] ? $det['title'] : $v['title'];
 
-			$wpdb->insert(
+			$saved = $wpdb->insert(
 				Db::table( 'videos' ),
 				[
 					'video_id'          => $id,
@@ -134,6 +170,10 @@ class Pipeline {
 					'updated_at'        => Db::now(),
 				]
 			);
+			if ( false === $saved ) {
+				Logger::error( 'video_insert_failed', 'Video baru gagal disimpan ke database, akan dicoba lagi di run berikutnya.', $id, [ 'db_error' => $wpdb->last_error, 'judul' => $title ] );
+				continue;
+			}
 			Logger::info( $is_short ? 'video_found' : 'video_skipped', $is_short ? 'Shorts baru ditemukan.' : "Dilewati: durasi {$det['duration']} detik.", $id );
 		}
 		return true;
@@ -144,8 +184,7 @@ class Pipeline {
 		$t = Db::table( 'videos' );
 
 		if ( '' !== $only ) {
-			$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$t} WHERE video_id = %s", $only ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
-			return $row ? [ $row ] : [];
+			return array_filter( [ $this->row( $only ) ] );
 		}
 
 		$limit = max( 1, (int) Settings::get( 'max_videos_per_run' ) );
@@ -163,6 +202,7 @@ class Pipeline {
 
 		$this->update( $id, [ 'status' => 'processing', 'attempts' => (int) $row['attempts'] + 1, 'error' => null, 'ai_mode' => $ai ? 'ai' : 'plain' ] );
 
+		$step = 'transkrip'; // Dicatat di log supaya jelas langkah mana yang gagal.
 		try {
 			// LANGKAH 1: transkrip (Supadata) HARUS ada dulu, disimpan di database, baru diolah.
 			$label = (string) ( $row['title'] ?: $vid );
@@ -174,9 +214,10 @@ class Pipeline {
 				$transcript = Transcripts::ensure( $row );
 			} catch ( \Throwable $e ) {
 				$transcript_e = $e->getMessage();
-				Logger::warning( 'transcript_failed', 'Transkrip gagal diambil: ' . $transcript_e, $vid );
+				Logger::warning( 'transcript_failed', 'Transkrip gagal diambil: ' . $transcript_e, $vid, Logger::exception_context( $e, [ 'mode' => Settings::get( 'supadata_mode' ) ] ) );
 			}
 
+			$step     = 'provider';
 			$provider = $ai ? Provider_Factory::make() : null;
 
 			// Transkrip selalu wajib: AI hanya merapikan (humanizer), tidak pernah membaca video.
@@ -188,7 +229,8 @@ class Pipeline {
 			}
 
 			// 2. Susun artikel.
-			$min = Settings::min_words();
+			$step = $ai ? 'generate_ai' : 'susun_tanpa_ai';
+			$min  = Settings::min_words();
 			Progress::merge( [ 'message' => ( $ai ? '[2/3] AI menulis artikel dari transkrip: ' : '[2/3] Menyusun artikel dari transkrip (tanpa AI): ' ) . $label ] );
 			if ( $ai ) {
 				$langs = Languages::targets();
@@ -218,12 +260,11 @@ class Pipeline {
 
 			// LANGKAH 3: quality gate (panjang, heading, FAQ) lalu terbit. Gagal gate = draft, bukan error.
 			Progress::merge( [ 'message' => "[3/3] Quality gate dan penerbitan: {$label}" ] );
-			$soft = [];
-			foreach ( $articles as $lang => $art ) {
-				$soft = array_merge( $soft, Quality_Gate::check( $art, $lang, $min, $ai ) );
-			}
+			$step = 'quality_gate';
+			$soft = $this->problems( $articles, $min, $ai );
 
 			// 4. Deteksi duplikasi lapis (c).
+			$step  = 'cek_duplikat';
 			$first = reset( $articles );
 			$dupe  = $this->dups->similar_post( $first['title'], $first['slug'] );
 			if ( $dupe > 0 ) {
@@ -238,7 +279,8 @@ class Pipeline {
 			}
 
 			// 5. Terbitkan.
-			$res = $this->publisher->publish( $row, $articles, (bool) $soft );
+			$step = 'terbit';
+			$res  = $this->publisher->publish( $row, $articles, (bool) $soft );
 			if ( '' !== $model ) {
 				foreach ( $res['posts'] as $pid ) {
 					Publisher::stamp_model( (int) $pid, $model );
@@ -262,8 +304,13 @@ class Pipeline {
 			}
 			return $res['status'];
 		} catch ( \Throwable $e ) {
-			$this->update( $id, [ 'status' => 'failed', 'error' => mb_substr( $e->getMessage(), 0, 500 ) ] );
-			Notifier::error( 'process_failed', 'Gagal memproses video: ' . $e->getMessage(), [ 'attempt' => (int) $row['attempts'] + 1 ], $vid );
+			$this->update( $id, [ 'status' => 'failed', 'error' => mb_substr( "[{$step}] " . $e->getMessage(), 0, 500 ) ] );
+			Notifier::error(
+				'process_failed',
+				"Gagal memproses video pada langkah {$step}: " . $e->getMessage(),
+				Logger::exception_context( $e, [ 'langkah' => $step, 'percobaan' => (int) $row['attempts'] + 1, 'mode' => $ai ? 'ai' : 'plain', 'dry_run' => $dry ] ),
+				$vid
+			);
 			return 'failed';
 		}
 	}
@@ -298,17 +345,17 @@ class Pipeline {
 					$rewrote = true;
 				}
 			} catch ( \Throwable $e ) {
-				Logger::warning( 'rewrite_failed', 'Penulisan ulang gagal, memakai draf pertama: ' . $e->getMessage(), (string) $row['video_id'] );
+				Logger::warning( 'rewrite_failed', 'Penulisan ulang gagal, memakai draf pertama: ' . $e->getMessage(), (string) $row['video_id'], Logger::exception_context( $e, [ 'masalah_draf' => $issues ] ) );
 			}
 		}
 		return [ $parsed, $usage, $model, $rewrote ];
 	}
 
-	/** @return string[] semua masalah quality gate untuk semua bahasa. */
-	private function problems( array $parsed, int $min ): array {
+	/** @return string[] semua masalah quality gate untuk semua bahasa. $ai false = FAQ tidak diwajibkan. */
+	private function problems( array $parsed, int $min, bool $ai = true ): array {
 		$all = [];
 		foreach ( $parsed as $lang => $art ) {
-			$all = array_merge( $all, Quality_Gate::check( $art, (string) $lang, $min, true ) );
+			$all = array_merge( $all, Quality_Gate::check( $art, (string) $lang, $min, $ai ) );
 		}
 		return $all;
 	}
@@ -323,47 +370,38 @@ class Pipeline {
 	 * @return array<string,int> statistik: completed, skipped, failed.
 	 */
 	public function run_complete( string $only = '', array $langs = [] ): array {
-		global $wpdb;
-		$stats = [];
+		[ $stats ] = $this->locked(
+			'complete',
+			false,
+			$only,
+			function ( array &$stats ) use ( $only, $langs ): bool {
+				global $wpdb;
+				$targets = $langs ?: Languages::targets();
+				$t       = Db::table( 'videos' );
 
-		if ( get_transient( self::LOCK ) ) {
-			Logger::info( 'run_locked', 'Run dilewati karena run lain masih berjalan.' );
-			return $stats;
-		}
-		set_transient( self::LOCK, 1, 30 * MINUTE_IN_SECONDS );
-		@set_time_limit( 0 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
-		Progress::start( false, $only );
+				if ( '' !== $only ) {
+					$rows = array_filter( [ $this->row( $only ) ] );
+				} else {
+					// Tanpa kolom berat (transcript, payload): hanya dibutuhkan untuk video yang benar-benar diproses, diambil di complete_one().
+					$rows = (array) $wpdb->get_results( "SELECT id, video_id, title, posts_json, post_id_id, post_id_en FROM {$t} WHERE status IN ('published','scheduled','drafted') AND ( posts_json IS NOT NULL OR post_id_id > 0 OR post_id_en > 0 ) ORDER BY id DESC LIMIT 300", ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
+					$rows = array_values( array_filter( $rows, fn( $r ) => Languages::missing( $targets, Languages::posts_map( $r ) ) ) );
+					$rows = array_slice( $rows, 0, max( 1, (int) Settings::get( 'max_videos_per_run' ) ) );
+				}
 
-		$ok = true;
-		try {
-			$targets = $langs ?: Languages::targets();
-			$t       = Db::table( 'videos' );
+				Logger::info( 'complete_start', 'Melengkapi bahasa (' . implode( ', ', $targets ) . ') untuk ' . ( '' === $only ? count( $rows ) . ' video' : "video {$only}" ) . '.' );
+				Progress::merge( [ 'total' => count( $rows ), 'message' => $rows ? 'Melengkapi bahasa yang belum ada...' : 'Semua video sudah punya bahasa target.' ] );
 
-			if ( '' !== $only ) {
-				$rows = (array) $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$t} WHERE video_id = %s", $only ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
-			} else {
-				$rows = (array) $wpdb->get_results( "SELECT * FROM {$t} WHERE status IN ('published','scheduled','drafted') AND ( posts_json IS NOT NULL OR post_id_id > 0 OR post_id_en > 0 ) ORDER BY id DESC LIMIT 300", ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
-				$rows = array_values( array_filter( $rows, fn( $r ) => Languages::missing( $targets, Languages::posts_map( $r ) ) ) );
-				$rows = array_slice( $rows, 0, max( 1, (int) Settings::get( 'max_videos_per_run' ) ) );
+				foreach ( $rows as $i => $row ) {
+					Lock::touch();
+					Progress::merge( [ 'processed' => $i, 'message' => 'Melengkapi bahasa: ' . ( $row['title'] ?: $row['video_id'] ) ] );
+					$status           = $this->complete_one( $row, $targets );
+					$stats[ $status ] = ( $stats[ $status ] ?? 0 ) + 1;
+					Progress::merge( [ 'processed' => $i + 1, 'stats' => $stats ] );
+				}
+				Logger::info( 'complete_end', 'Melengkapi bahasa selesai.', '', $stats );
+				return true;
 			}
-
-			Logger::info( 'complete_start', 'Melengkapi bahasa (' . implode( ', ', $targets ) . ") untuk {$only}" . ( '' === $only ? count( $rows ) . ' video' : '' ) . '.' );
-			Progress::merge( [ 'total' => count( $rows ), 'message' => $rows ? 'Melengkapi bahasa yang belum ada...' : 'Semua video sudah punya bahasa target.' ] );
-
-			foreach ( $rows as $i => $row ) {
-				Progress::merge( [ 'processed' => $i, 'message' => 'Melengkapi bahasa: ' . ( $row['title'] ?: $row['video_id'] ) ] );
-				$status           = $this->complete_one( $row, $targets );
-				$stats[ $status ] = ( $stats[ $status ] ?? 0 ) + 1;
-				Progress::merge( [ 'processed' => $i + 1, 'stats' => $stats ] );
-			}
-			Logger::info( 'complete_end', 'Melengkapi bahasa selesai.', '', $stats );
-		} catch ( \Throwable $e ) {
-			$ok = false;
-			Notifier::error( 'complete_crashed', 'Melengkapi bahasa berhenti karena error: ' . $e->getMessage(), [ 'exception' => get_class( $e ) ] );
-		} finally {
-			delete_transient( self::LOCK );
-			Progress::finish( $stats, $ok );
-		}
+		);
 		return $stats;
 	}
 
@@ -378,7 +416,9 @@ class Pipeline {
 			return 'skipped';
 		}
 
+		$step = 'provider';
 		try {
+			$row = $this->row( $vid ) ?? $row; // Baris lengkap (transkrip, payload, token) hanya untuk video yang diproses.
 			$provider = Provider_Factory::make();
 
 			// Transkrip tetap jadi rujukan (diambil bila belum ada dan Supadata aktif).
@@ -386,23 +426,24 @@ class Pipeline {
 			try {
 				$transcript = Transcripts::ensure( $row )['text'];
 			} catch ( \Throwable $e ) {
-				Logger::warning( 'transcript_failed', 'Transkrip gagal diambil (dilewati, artikel sumber dipakai): ' . $e->getMessage(), $vid );
+				Logger::warning( 'transcript_failed', 'Transkrip gagal diambil (dilewati, artikel sumber dipakai): ' . $e->getMessage(), $vid, Logger::exception_context( $e ) );
 			}
 
+			$step   = 'artikel_sumber';
 			$source = $this->source_article( $row, $posts );
 			if ( ! $source ) {
 				throw new \RuntimeException( 'Artikel sumber tidak ditemukan.' );
 			}
 
-			$min = Settings::min_words();
+			$step = 'generate_ai';
+			$min  = Settings::min_words();
 			[ $articles, $usage, $model ] = $this->generate( $provider, $row, $transcript, $min, $missing, $source );
 
-			$soft = [];
-			foreach ( $articles as $lang => $art ) {
-				$soft = array_merge( $soft, Quality_Gate::check( $art, (string) $lang, $min, true ) );
-			}
+			$step = 'quality_gate';
+			$soft = $this->problems( $articles, $min );
 
-			$res = $this->publisher->publish_missing( $row, $articles, $posts, (bool) $soft );
+			$step = 'terbit';
+			$res  = $this->publisher->publish_missing( $row, $articles, $posts, (bool) $soft );
 			foreach ( $res['new'] as $pid ) {
 				Publisher::stamp_model( (int) $pid, $model );
 			}
@@ -426,8 +467,8 @@ class Pipeline {
 			return 'completed';
 		} catch ( \Throwable $e ) {
 			// Status video tidak diubah: artikel yang sudah terbit tetap aman.
-			$this->update( $id, [ 'error' => mb_substr( 'Lengkapi bahasa gagal: ' . $e->getMessage(), 0, 500 ) ] );
-			Notifier::error( 'complete_failed', 'Gagal melengkapi bahasa (' . implode( ', ', $missing ) . '): ' . $e->getMessage(), [], $vid );
+			$this->update( $id, [ 'error' => mb_substr( "Lengkapi bahasa gagal [{$step}]: " . $e->getMessage(), 0, 500 ) ] );
+			Notifier::error( 'complete_failed', 'Gagal melengkapi bahasa (' . implode( ', ', $missing ) . ") pada langkah {$step}: " . $e->getMessage(), Logger::exception_context( $e, [ 'langkah' => $step, 'bahasa' => $missing ] ), $vid );
 			return 'failed';
 		}
 	}
@@ -464,7 +505,7 @@ class Pipeline {
 		try {
 			( new Video_Watch() )->check();
 		} catch ( \Throwable $e ) {
-			Notifier::error( 'watch_failed', 'Pemeriksaan video terbit gagal: ' . $e->getMessage() );
+			Notifier::error( 'watch_failed', 'Pemeriksaan video terbit gagal: ' . $e->getMessage(), Logger::exception_context( $e ) );
 		}
 	}
 
@@ -487,8 +528,12 @@ class Pipeline {
 	}
 
 	private function update( int $id, array $data ): void {
+		Db::update( 'videos', $data, [ 'id' => $id ] );
+	}
+
+	private function row( string $video_id ): ?array {
 		global $wpdb;
-		$data['updated_at'] = Db::now();
-		$wpdb->update( Db::table( 'videos' ), $data, [ 'id' => $id ] );
+		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', $video_id ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
+		return $row ?: null;
 	}
 }

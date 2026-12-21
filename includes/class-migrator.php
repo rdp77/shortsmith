@@ -27,9 +27,12 @@ class Migrator {
 		return array_values( array_diff( self::all(), self::applied() ) );
 	}
 
-	/** Jalankan hanya jika versi DB berbeda dari versi plugin atau ada migrasi tertunda. */
+	/**
+	 * Jalankan hanya jika versi DB berbeda dari versi plugin. Dipanggil tiap request, jadi sengaja tanpa
+	 * scan folder migrations/: migrasi baru wajib disertai kenaikan SHORTSMITH_VERSION.
+	 */
 	public static function maybe_run(): void {
-		if ( get_option( self::OPTION_VERSION ) === SHORTSMITH_VERSION && ! self::pending() ) {
+		if ( get_option( self::OPTION_VERSION ) === SHORTSMITH_VERSION ) {
 			return;
 		}
 		self::run();
@@ -49,6 +52,7 @@ class Migrator {
 				$ran[] = $name;
 			} catch ( \Throwable $e ) {
 				update_option( self::OPTION_ERROR, $name . ': ' . $e->getMessage(), false );
+				Logger::error( 'migration_failed', "Migrasi {$name} gagal: " . $e->getMessage(), '', Logger::exception_context( $e, [ 'sudah_jalan' => $ran ] ) );
 				return $ran;
 			}
 		}

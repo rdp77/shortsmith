@@ -235,10 +235,15 @@ class Publisher {
 		$earliest = $now->modify( "+{$delay} hours" );
 		$day      = $earliest->setTime( 0, 0, 0 );
 
+		// Satu query untuk seluruh jendela 60 hari (dulu satu COUNT per hari).
+		$counts = [];
+		$rows   = (array) $wpdb->get_results( $wpdb->prepare( "SELECT DATE(publish_at) AS d, COUNT(*) AS c FROM {$table} WHERE publish_at >= %s AND publish_at < %s GROUP BY DATE(publish_at)", $day->format( 'Y-m-d H:i:s' ), $day->modify( '+60 days' )->format( 'Y-m-d H:i:s' ) ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
+		foreach ( $rows as $r ) {
+			$counts[ $r['d'] ] = (int) $r['c'];
+		}
+
 		for ( $i = 0; $i < 60; $i++ ) {
-			$start = $day->format( 'Y-m-d H:i:s' );
-			$end   = $day->modify( '+1 day' )->format( 'Y-m-d H:i:s' );
-			$count = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE publish_at >= %s AND publish_at < %s", $start, $end ) ); // phpcs:ignore WordPress.DB.PreparedSQL
+			$count = $counts[ $day->format( 'Y-m-d' ) ] ?? 0;
 
 			if ( $count < $per_day ) {
 				if ( 0 === $i ) {

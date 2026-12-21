@@ -2,6 +2,18 @@
 
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
+## [0.6.1] - 2026-12-21
+
+### Fixed
+- **Video tertahan di status `processing`.** Jika PHP mati di tengah proses (timeout, fatal error), video kini dikembalikan ke `failed` di run berikutnya dan dicoba ulang. Kejadiannya dicatat dan dikirim ke email (`stuck_recovered`). Tombol proses ulang di halaman Video juga menerima status ini.
+- **Kunci run atomik.** Kunci memakai `INSERT IGNORE` di tabel options (sebelumnya transient yang bisa lolos ganda dan kedaluwarsa setelah 30 menit di tengah run panjang). Kunci diperbarui tiap video dan dianggap basi setelah 40 menit tanpa detak. Status "sedang berjalan" di admin membaca kunci yang sama.
+- Gagal simpan ke database (update status video, insert video baru, tulis log) tidak lagi diam: dilempar sebagai error atau dicatat dengan pesan MySQL. Log yang gagal ditulis ke tabel jatuh ke `error_log` PHP.
+
+### Changed
+- **Log lebih detail.** Error mencatat langkah yang gagal (`transkrip`, `generate_ai`, `quality_gate`, `terbit`, dst), kelas exception, kode HTTP, lokasi file:baris, dan potongan stack trace. Error HTTP menyebut host layanan (mis. `HTTP 429 dari api.openai.com`), dan tiap percobaan ulang HTTP dicatat (`http_retry`).
+- Query lebih hemat: cek video baru di feed memakai satu query `IN (...)`, jadwal terbit memakai satu query `GROUP BY` (sebelumnya sampai 60 query), deteksi judul mirip tanpa N+1, lengkapi bahasa tidak lagi memuat transkrip dan payload 300 video sekaligus, skema pengaturan di-cache per request, dan migrator tidak memindai folder `migrations/` di setiap request.
+- Migrasi `2026_12_21_000006_add_publish_at_and_log_date_indexes`: indeks `publish_at` (videos) dan `created_at` (logs).
+
 ## [0.6.0] - 2026-12-04
 
 ### Added

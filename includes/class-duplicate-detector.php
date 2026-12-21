@@ -11,11 +11,20 @@ defined( 'ABSPATH' ) || exit;
 class Duplicate_Detector {
 	const SIMILARITY_THRESHOLD = 0.88;
 
-	/** Lapis (a) dan (b). */
-	public function seen( string $video_id ): bool {
+	/**
+	 * Lapis (a) dan (b) untuk banyak video sekaligus: satu query ke tabel plugin, post meta hanya dicek untuk sisanya.
+	 *
+	 * @param string[] $video_ids
+	 * @return string[] ID video yang belum pernah dilihat.
+	 */
+	public function unseen( array $video_ids ): array {
 		global $wpdb;
-		$found = $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', $video_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL
-		return $found || $this->post_for_video( $video_id ) > 0;
+		if ( ! $video_ids ) {
+			return [];
+		}
+		$in    = implode( ',', array_fill( 0, count( $video_ids ), '%s' ) );
+		$known = (array) $wpdb->get_col( $wpdb->prepare( 'SELECT video_id FROM ' . Db::table( 'videos' ) . " WHERE video_id IN ({$in})", $video_ids ) ); // phpcs:ignore WordPress.DB.PreparedSQL
+		return array_values( array_filter( array_diff( $video_ids, $known ), fn( $id ) => 0 === $this->post_for_video( (string) $id ) ) );
 	}
 
 	public function post_for_video( string $video_id ): int {
@@ -36,30 +45,28 @@ class Duplicate_Detector {
 
 	/** Lapis (c). Mengembalikan ID post yang mirip, atau 0. */
 	public function similar_post( string $title, string $slug ): int {
-		$ids = get_posts(
+		// Objek post langsung (satu query), bukan ID lalu get_post() per baris. Cache meta/term tidak dibutuhkan.
+		$posts = get_posts(
 			[
-				'post_type'        => 'post',
-				'post_status'      => 'any',
-				'meta_key'         => '_shortsmith_video_id', // phpcs:ignore WordPress.DB.SlowDBQuery
-				'fields'           => 'ids',
-				'posts_per_page'   => 100,
-				'orderby'          => 'date',
-				'order'            => 'DESC',
-				'no_found_rows'    => true,
-				'suppress_filters' => true,
+				'post_type'              => 'post',
+				'post_status'            => 'any',
+				'meta_key'               => '_shortsmith_video_id', // phpcs:ignore WordPress.DB.SlowDBQuery
+				'posts_per_page'         => 100,
+				'orderby'                => 'date',
+				'order'                  => 'DESC',
+				'no_found_rows'          => true,
+				'suppress_filters'       => true,
+				'update_post_meta_cache' => false,
+				'update_post_term_cache' => false,
 			]
 		);
 
 		$norm = self::normalize( $title );
 		$slug = sanitize_title( $slug );
 
-		foreach ( $ids as $id ) {
-			$post = get_post( $id );
-			if ( ! $post ) {
-				continue;
-			}
+		foreach ( $posts as $post ) {
 			if ( ( '' !== $slug && $post->post_name === $slug ) || self::similarity( $norm, self::normalize( $post->post_title ) ) >= self::SIMILARITY_THRESHOLD ) {
-				return (int) $id;
+				return (int) $post->ID;
 			}
 		}
 		return 0;

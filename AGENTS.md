@@ -1,31 +1,34 @@
 # AGENTS.md
 
-Aturan untuk agent dan kontributor yang mengubah plugin Shortsmith.
+Rules for agents and contributors who change the Shortsmith plugin.
 
-## Kode
+## Code
 
-Setiap perubahan wajib reusable, maintainable, readable, dan tidak lebih kompleks dari fungsinya.
+Every change must be reusable, maintainable, readable, and no more complex than its job requires.
 
-- **Pakai ulang dulu.** Cek `includes/` sebelum menulis helper baru. Contoh yang sudah ada: `Admin::badge()`, `Settings::get()`, `Http`, `Logger`, `Languages`, `Db::table()`.
-- **Satu tanggung jawab per class/fungsi.** Logika yang dipakai dua tempat atau lebih pindah ke satu fungsi bersama, bukan disalin.
-- **Perbaiki di akar.** Kalau fungsi bersama salah, perbaiki fungsinya sekali, jangan tambah guard di tiap pemanggil.
-- **Sederhana.** Tanpa abstraksi, interface, atau dependensi baru yang belum dibutuhkan. Fungsi pendek, early return, nama jelas.
-- **Readable.** Nama variabel dan fungsi deskriptif. Komentar menjelaskan *kenapa*, bukan *apa*. Ikuti gaya file sekitar (WordPress Coding Standards, namespace `Shortsmith`, file `class-*.php`).
-- **Batas kepercayaan tetap dijaga.** Input `$_POST`/`$_GET` disanitasi, AJAX lewat `Ajax::guard()` (capability + nonce), output di-escape (`esc_html`, `esc_attr`, `esc_url`), SQL lewat `$wpdb->prepare`.
-- **Perubahan skema DB** lewat file baru di `migrations/`, bukan edit tabel langsung.
-- **Setelah ubah kode:** jalankan `php tests/run.php` dan `graphify update .`.
+- **Reuse first.** Check `includes/` before writing a new helper. Existing examples: `Admin::badge()`, `Settings::get()`, `Http`, `Logger`, `Languages`, `Db::table()`.
+- **One responsibility per class or function.** Logic used in two or more places moves into one shared function instead of being copied.
+- **Fix at the root.** If a shared function is wrong, fix that function once. Do not add guards at every caller.
+- **Keep it simple.** No new abstractions, interfaces, or dependencies until they are needed. Short functions, early returns, clear names.
+- **Readable.** Descriptive names for variables and functions. Comments explain *why*, not *what*. Follow the style of the surrounding file (WordPress Coding Standards, `Shortsmith` namespace, `class-*.php` files).
+- **Guard trust boundaries.** Sanitize `$_POST`/`$_GET` input, route AJAX through `Ajax::guard()` (capability + nonce), escape output (`esc_html`, `esc_attr`, `esc_url`), and run SQL through `$wpdb->prepare`.
+- **Database schema changes** go in a new file under `migrations/`, never as direct table edits.
+- **After changing code:** run `php tests/run.php` and `graphify update .`.
 
-## Desain (admin UI)
+## Design (admin UI)
 
-Tampilan harus konsisten di semua halaman admin.
+The UI must be consistent across every admin page.
 
-- **Token, bukan nilai mentah.** Warna, radius, dan shadow pakai variabel `--ss-*` di `.ss-wrap` (`assets/admin.css`). Tambah token baru di sana kalau perlu, jangan hardcode hex di komponen.
-- **Palet:** plum `--ss-plum` (tinta dan permukaan gelap), violet `--ss-accent` (aksi utama), dan spektrum `--ss-spectrum` (coral, saffron, teal, violet). Spektrum hanya untuk garis header dan progress bar, jangan dipakai sebagai dekorasi lain.
-- **Permukaan plum** khusus untuk tempat aksi dijalankan atau disimpan (`.ss-job`, `.ss-savebar`). Di sana tombol utama berwarna saffron. Komponen baru di permukaan gelap cukup menimpa token `--ss-*`, bukan menulis ulang style.
-- **Kartu datar** tanpa bayangan. Hierarki lewat permukaan dan ukuran judul, bukan shadow atau gradient.
-- **Komponen yang ada dipakai ulang:** `.ss-card`, `.ss-card__head`, `.ss-hero`, `.ss-actions`, `.ss-help`, `.ss-muted`, `.ss-progress`, badge via `Admin::badge()` / `status_badge()` / `level_badge()`.
-- **Tone badge terbatas:** `neutral`, `info`, `success`, `warn`, `danger`. Status selalu ada teks, tidak hanya warna.
-- **Prefix class `ss-`** dengan pola BEM (`.ss-block__elem--mod`). Semua style di-scope ke `.ss-wrap` agar tidak bocor ke admin WP.
-- **Aksesibilitas:** kontras teks minimal WCAG AA (4.5:1), fokus terlihat lewat `:focus-visible` (jangan `outline: none` tanpa pengganti), semua kontrol bisa dipakai keyboard, target sentuh minimal 44px di mobile, tanpa overflow horizontal.
-- **Data punya tiga status:** kosong, memuat, dan error, semua terlihat.
-- **Bahasa UI:** label Indonesia, istilah teknis boleh Inggris dalam kurung. Tanpa tombol mati atau tautan ke mana-mana.
+- **Tokens, not raw values.** Colors, radii, and shadows use the `--ss-*` variables on `.ss-wrap` (`assets/admin.css`). Add a new token there if needed. Do not hardcode hex values in components.
+- **Palette:** plum `--ss-plum` (ink and dark surfaces), violet `--ss-accent` (primary actions), and the spectrum `--ss-spectrum` (coral, saffron, teal, violet). The spectrum is only for the header rule and the progress bar. Do not use it as decoration anywhere else.
+- **The plum surface** is reserved for places where an action is run or saved (`.ss-job`, `.ss-savebar`). The primary button there is saffron. New components on a dark surface override `--ss-*` tokens instead of rewriting styles.
+- **Flat cards** with no shadow. Hierarchy comes from surface and heading size, not shadows or gradients.
+- **Reuse existing components:** `.ss-card`, `.ss-card__head`, `.ss-hero`, `.ss-actions`, `.ss-help`, `.ss-muted`, `.ss-progress`, and badges via `Admin::badge()` / `status_badge()` / `level_badge()`.
+- **One source for form controls.** Inputs, selects, and textareas are styled automatically inside `.ss-wrap` (height `--ss-control-h`, border, radius, focus). New components only set width or flex. Do not repeat border, height, or radius.
+- **Choosers use native elements.** Use `<select>` for a fixed list, or `<input>` + `<datalist>` when the user can also type a value (like the model field). Do not build a custom dropdown.
+- **Buttons use WP classes** (`button`, `button-primary`) in three sizes: `button-small` (30px), default (matches inputs, 40px), and `button-large` (46px). All become 44px on mobile. Do not create your own button classes.
+- **Badge tones are limited** to `neutral`, `info`, `success`, `warn`, and `danger`. A status always has text, never color alone.
+- **Class prefix `ss-`** with BEM naming (`.ss-block__elem--mod`). Scope every style to `.ss-wrap` so nothing leaks into WP admin.
+- **Accessibility:** text contrast at least WCAG AA (4.5:1). Focus is visible through `:focus-visible` (never `outline: none` without a replacement). Every control works with a keyboard. Touch targets are at least 44px on mobile. No horizontal overflow.
+- **Data has three visible states:** empty, loading, and error.
+- **UI language:** labels in Indonesian, with technical terms in English in parentheses where needed. No dead buttons or links that go nowhere.

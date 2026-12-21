@@ -6,10 +6,18 @@ defined( 'ABSPATH' ) || exit;
 /** Status run yang sedang atau terakhir berjalan, dibaca halaman admin (polling) untuk menampilkan progres. */
 class Progress {
 	const OPTION = 'shortsmith_progress';
-	const STALE  = 2400; // 40 menit: anggap run macet/mati.
 
+	/** Status untuk dibaca. "running" mengikuti kunci run (satu sumber kebenaran), bukan sekadar nilai tersimpan. */
 	public static function get(): array {
-		$p = array_merge(
+		$p = self::stored();
+		if ( $p['running'] && ! Lock::held() ) {
+			$p['running'] = false; // Proses mati tanpa sempat memanggil finish().
+		}
+		return $p;
+	}
+
+	private static function stored(): array {
+		return array_merge(
 			[
 				'running'   => false,
 				'queued'    => 0,
@@ -26,10 +34,6 @@ class Progress {
 			],
 			(array) get_option( self::OPTION, [] )
 		);
-		if ( $p['running'] && time() - (int) $p['started'] > self::STALE ) {
-			$p['running'] = false;
-		}
-		return $p;
 	}
 
 	/** Permintaan run sudah dijadwalkan tapi belum diambil cron. */
@@ -61,7 +65,7 @@ class Progress {
 	}
 
 	public static function merge( array $data ): void {
-		update_option( self::OPTION, array_merge( self::get(), $data ), false );
+		update_option( self::OPTION, array_merge( self::stored(), $data ), false );
 	}
 
 	public static function finish( array $stats, bool $ok ): void {
