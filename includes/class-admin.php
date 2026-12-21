@@ -131,10 +131,14 @@ class Admin {
 			$msgs[] = [ 'error', 'Email notifikasi gagal terkirim: ' . $mail . '. Periksa pengaturan SMTP.' ];
 		}
 		if ( Settings::get( 'enabled' ) ) {
-			$last  = (int) get_option( 'shortsmith_last_run', 0 );
-			$since = $last ?: (int) get_option( 'shortsmith_activated_at', time() );
-			if ( time() - $since > 8 * DAY_IN_SECONDS ) {
+			$born    = (int) get_option( 'shortsmith_activated_at', time() );
+			$attempt = (int) get_option( 'shortsmith_last_attempt', 0 ) ?: $born;
+			$success = (int) get_option( 'shortsmith_last_run', 0 ) ?: $born;
+			$limit   = 8 * DAY_IN_SECONDS;
+			if ( time() - $attempt > $limit ) {
 				$msgs[] = [ 'warning', 'Cron Shortsmith belum berjalan lebih dari 8 hari. Pastikan WP-Cron atau cron server aktif.' ];
+			} elseif ( time() - $success > $limit ) {
+				$msgs[] = [ 'warning', 'Cron Shortsmith berjalan, tapi belum ada run sukses lebih dari 8 hari. Cek log Shortsmith untuk error terakhir.' ];
 			}
 		}
 

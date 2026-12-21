@@ -26,6 +26,9 @@ class Pipeline {
 	 */
 	public function run( bool $dry = false, string $only = '', ?bool $use_ai = null ): array {
 		$stats = [];
+		if ( '' === $only ) {
+			update_option( 'shortsmith_last_attempt', time(), false ); // Bukti cron terpicu, sukses atau tidak.
+		}
 
 		if ( get_transient( self::LOCK ) ) {
 			Logger::info( 'run_locked', 'Run dilewati karena run lain masih berjalan.' );
