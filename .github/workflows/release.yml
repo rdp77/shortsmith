@@ -1,0 +1,29 @@
+name: Release zip
+
+# Attaches shortsmith.zip to every release. Its folder is always "shortsmith", unlike the "Source code" archives.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  zip:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+
+      - name: Check that the tag matches the plugin version
+        run: grep -qF "'SHORTSMITH_VERSION', '${TAG#v}'" shortsmith.php
+
+      - name: Build the zip
+        run: git archive --format=zip --prefix=shortsmith/ -o shortsmith.zip HEAD assets includes migrations shortsmith.php uninstall.php CHANGELOG.md README.md
+
+      - name: Attach it to the release
+        run: gh release upload "$TAG" shortsmith.zip --clobber

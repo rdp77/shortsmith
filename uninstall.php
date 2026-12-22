@@ -6,6 +6,11 @@
 
 defined( 'WP_UNINSTALL_PLUGIN' ) || exit;
 
+// Another copy is still installed and uses the same data. Only deleting the last copy may remove it.
+if ( count( glob( WP_PLUGIN_DIR . '/*/shortsmith.php' ) ?: [] ) > 1 ) {
+	return;
+}
+
 global $wpdb;
 
 $settings = get_option( 'shortsmith_settings', [] );

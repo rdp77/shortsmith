@@ -9,7 +9,7 @@ A personal WordPress plugin that turns **your own YouTube Shorts** into two arti
 
 ## Installation
 
-1. Copy the `shortsmith` folder to `wp-content/plugins/` and activate it. Database migrations run automatically on activation.
+1. Upload `shortsmith.zip` from the GitHub release under **Plugins > Add New > Upload Plugin** (or copy the `shortsmith` folder to `wp-content/plugins/`) and activate it. To update, upload the new zip and choose to replace the current version. Database migrations run automatically on activation.
 2. Open **Shortsmith > Pengaturan** (Settings) and fill in the YouTube channels (one per line: `UC...` ID, `@handle`, or channel URL), the YouTube API key, and the AI provider API key.
 3. Click **Tes YouTube** (Test YouTube) and **Tes koneksi AI** (Test AI connection) in their tabs. Tests use the values currently in the form, so you can try them before saving. The AI tab also has **Tes dengan video** (Test with video), which fetches the Supadata transcript for one video and generates an article from it without saving anything. **Ambil daftar model** (Fetch model list) next to the model field loads model IDs from the provider's `GET /models`; you can still type a model name manually.
 4. Fill in SMTP and the recipient email in the Notifikasi (Notifications) tab, then click **Kirim email tes** (Send test email).

@@ -15,6 +15,7 @@ class Plugin {
 		if ( is_admin() ) {
 			Admin::boot();
 			Ajax::boot();
+			Copies::boot();
 		}
 		if ( defined( 'WP_CLI' ) && WP_CLI ) {
 			\WP_CLI::add_command( 'shortsmith', Cli::class );

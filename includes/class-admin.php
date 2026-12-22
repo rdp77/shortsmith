@@ -153,6 +153,10 @@ class Admin {
 			}
 		}
 
+		if ( ( self::is_our_screen() || 'plugins' === ( get_current_screen()->id ?? '' ) ) && Copies::others() ) {
+			$msgs[] = [ 'warning', 'Ada salinan lain dari plugin ini di folder ' . implode( ', ', Copies::others() ) . '. Yang berjalan versi ' . SHORTSMITH_VERSION . '. Hapus salinan lain di menu Plugin; pengaturan dan daftar video tidak ikut terhapus.' ];
+		}
+
 		foreach ( $msgs as [ $type, $text ] ) {
 			printf( '<div class="notice notice-%s"><p><strong>Shortsmith:</strong> %s</p></div>', esc_attr( $type ), esc_html( $text ) );
 		}

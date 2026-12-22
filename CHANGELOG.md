@@ -2,6 +2,16 @@
 
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
+## [0.15.0] - 2026-12-22
+
+### Added
+- Setiap rilis di GitHub otomatis mendapat `shortsmith.zip` yang siap dipasang.
+
+### Fixed
+- **Memasang versi baru kini mengganti versi lama**, apa pun nama folder di dalam zip (termasuk zip "Source code" dari GitHub). Sebelumnya terpasang sebagai plugin kedua.
+- Bila ada beberapa Shortsmith aktif, hanya versi terbaru yang dibiarkan aktif. Sebelumnya yang berjalan adalah versi terlama.
+- Menghapus salinan lama tidak lagi bisa menghapus pengaturan dan daftar video yang masih dipakai.
+
 ## [0.14.5] - 2026-12-22
 
 ### Changed
