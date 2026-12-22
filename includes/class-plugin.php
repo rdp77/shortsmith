@@ -8,6 +8,7 @@ class Plugin {
 		Migrator::maybe_run();
 		Notifier::boot();
 		Scheduler::boot();
+		Post_Sync::boot();
 		Seo::boot();
 		Embed::boot();
 

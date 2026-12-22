@@ -121,6 +121,8 @@ Any unexpected error marks the video `failed` and sends an email; it is retried 
 
 **Job queue.** Heavy work (creating, completing, and refreshing articles, dry-runs, the weekly run) waits in the `shortsmith_jobs` table and runs one job at a time; the Job card lists waiting jobs and can cancel them. **Ambil data YouTube** runs directly, or waits when a job is running. Quick actions (marking Shorts, pulling to draft, transcripts, Polylang repair) always run immediately. A job whose process died blocks the queue for at most 10 minutes.
 
+**Video status follows the posts.** When an article is published, scheduled, set to draft, or trashed in WordPress (or goes live at its scheduled time), the video moves to the matching tab. One published language is enough for **Terbit** (Published).
+
 Long queues are split: after 120 seconds of work in one web request, the remaining videos continue in a new background request (WP-CLI processes everything at once). An optional **monthly AI token budget** (AI tab) stops AI processing for the rest of the month; the Job card shows this month's token usage.
 
 1. The scheduler (weekly, site timezone) fetches the 50 latest uploads (RSS, limited to 15, is the fallback).

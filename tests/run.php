@@ -307,6 +307,11 @@ t( 'process: skipped video without articles', Shortsmith\Ajax::can_process( 'ski
 t( 'process: skipped video with articles is blocked', Shortsmith\Ajax::can_process( 'skipped', [ 'id' => 5 ] ), false );
 t( 'process: published video is blocked', Shortsmith\Ajax::can_process( 'published', [ 'id' => 5 ] ), false );
 
+// ---- Post_Sync::video_status
+t( 'post sync: one live language is enough', Shortsmith\Post_Sync::video_status( [ 'draft', 'publish' ] ), 'published' );
+t( 'post sync: scheduled', Shortsmith\Post_Sync::video_status( [ 'draft', 'future' ] ), 'scheduled' );
+t( 'post sync: drafts, trash, and deleted posts', Shortsmith\Post_Sync::video_status( [ 'draft', 'trash', '' ] ), 'drafted' );
+
 // ---- Jobs::label
 $label = fn( array $job ) => Shortsmith\Jobs::label( $job + Shortsmith\Jobs::DEFAULTS );
 t( 'job label: general run', $label( [] ), 'Proses video' );

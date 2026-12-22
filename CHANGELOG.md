@@ -2,6 +2,11 @@
 
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
+## [0.14.1] - 2026-12-22
+
+### Fixed
+- **Status video mengikuti artikelnya di WordPress.** Artikel yang diterbitkan, dijadwalkan, dijadikan draft, atau dibuang lewat WordPress kini langsung memindahkan video ke tab yang benar. Artikel terjadwal juga pindah ke **Terbit** saat tayang. Video lama yang statusnya salah dikoreksi sekali saat pembaruan.
+
 ## [0.14.0] - 2026-12-22
 
 ### Added
