@@ -41,6 +41,38 @@ class Youtube {
 		return $out;
 	}
 
+	/**
+	 * Ask YouTube whether a video is a Short: /shorts/ID answers 200 for a Short and redirects to /watch otherwise.
+	 * The Data API has no such field, and duration alone also matches short landscape videos. No quota cost.
+	 *
+	 * @return bool|null null when YouTube gives no clear answer (network error, rate limit, consent page).
+	 */
+	public static function probe_short( string $video_id, int $duration ): ?bool {
+		if ( $duration > self::SHORTS_MAX_SECONDS ) {
+			return false;
+		}
+		$res = wp_remote_head( self::shorts_url( $video_id ), [ 'timeout' => 5, 'redirection' => 0 ] );
+		if ( is_wp_error( $res ) ) {
+			return null;
+		}
+		$location = wp_remote_retrieve_header( $res, 'location' );
+		return self::parse_probe( (int) wp_remote_retrieve_response_code( $res ), is_string( $location ) ? $location : '' );
+	}
+
+	/** Pure function. Only a redirect to /watch means "regular video"; a consent page redirect says nothing. */
+	public static function parse_probe( int $code, string $location ): ?bool {
+		if ( 200 === $code ) {
+			return true;
+		}
+		$to_watch = $code >= 300 && $code < 400 && preg_match( '~^(?:https?://(?:www\.|m\.)?youtube\.com)?/watch\?~', $location );
+		return $to_watch ? false : null;
+	}
+
+	/** Best guess from the video details when probe_short() has no answer: short enough and not landscape. */
+	public static function looks_short( array $details ): bool {
+		return $details['duration'] > 0 && $details['duration'] <= self::SHORTS_MAX_SECONDS && ! $details['landscape'];
+	}
+
 	/** ISO 8601 (PT1M5S) to seconds. */
 	public static function parse_duration( string $iso ): int {
 		if ( ! preg_match( '/^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/', $iso, $m ) ) {
@@ -164,16 +196,17 @@ class Youtube {
 	/**
 	 * Video details via videos.list (API key). Deleted or private videos are absent from the result.
 	 *
-	 * @return array<string,array{title:string,duration:int,privacy:string,description:string,tags:string}>
+	 * @return array<string,array{title:string,duration:int,landscape:bool,privacy:string,description:string,tags:string}>
 	 */
 	public static function fetch_details( array $ids, string $api_key ): array {
 		$map = [];
 		foreach ( array_chunk( array_values( array_unique( $ids ) ), 50 ) as $chunk ) {
 			$url  = add_query_arg(
 				[
-					'part' => 'snippet,contentDetails,status',
-					'id'   => implode( ',', $chunk ),
-					'key'  => $api_key,
+					'part'      => 'snippet,contentDetails,status,player',
+					'maxHeight' => 720, // Makes the API return the player size, which has the video's aspect ratio.
+					'id'        => implode( ',', $chunk ),
+					'key'       => $api_key,
 				],
 				'https://www.googleapis.com/youtube/v3/videos'
 			);
@@ -181,8 +214,9 @@ class Youtube {
 
 			foreach ( (array) ( $data['items'] ?? [] ) as $item ) {
 				$map[ (string) $item['id'] ] = [
-					'title'    => (string) ( $item['snippet']['title'] ?? '' ),
-					'duration' => self::parse_duration( (string) ( $item['contentDetails']['duration'] ?? '' ) ),
+					'title'       => (string) ( $item['snippet']['title'] ?? '' ),
+					'duration'    => self::parse_duration( (string) ( $item['contentDetails']['duration'] ?? '' ) ),
+					'landscape'   => (int) ( $item['player']['embedWidth'] ?? 0 ) > (int) ( $item['player']['embedHeight'] ?? 0 ),
 					'privacy'     => (string) ( $item['status']['privacyStatus'] ?? '' ),
 					'description' => mb_substr( trim( (string) ( $item['snippet']['description'] ?? '' ) ), 0, 3000 ),
 					'tags'        => implode( ', ', array_slice( array_map( 'strval', (array) ( $item['snippet']['tags'] ?? [] ) ), 0, 20 ) ),

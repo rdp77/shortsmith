@@ -2,6 +2,12 @@
 
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
+## [0.8.1] - 2026-12-22
+
+### Fixed
+- **Deteksi Shorts memakai jawaban YouTube, bukan durasi saja.** Plugin memeriksa `youtube.com/shorts/ID`: Shorts terbuka langsung, video biasa dialihkan ke `/watch`. Video horizontal di bawah 3 menit tidak lagi dianggap Shorts. Tanpa kuota API tambahan. Jika YouTube tidak memberi jawaban jelas, plugin memakai durasi dan orientasi video, lalu memeriksa ulang di run berikutnya.
+- Video lama yang belum punya artikel diperiksa ulang (maks 50 per run) dan dipindah ke status yang benar (migrasi `2026_12_22_000008_add_is_short`).
+
 ## [0.8.0] - 2026-12-22
 
 ### Added

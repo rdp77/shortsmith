@@ -245,6 +245,15 @@ t( 'channels: empty', Youtube::parse_channels( " \n" ), [] );
 t( 'channels: valid ID needs no lookup', Youtube::resolve_channel( $uc, '' ), $uc );
 throws( 'channels: unrecognized entry is reported', fn() => Youtube::resolve_channel( 'bukan-channel', '' ) );
 
+// ---- v0.8.1: Shorts detection
+t( 'probe: 200 is a Short', Youtube::parse_probe( 200, '' ), true );
+t( 'probe: redirect to watch is a regular video', Youtube::parse_probe( 303, 'https://www.youtube.com/watch?v=jNQXAC9IVRw' ), false );
+t( 'probe: consent redirect is unknown', Youtube::parse_probe( 302, 'https://consent.youtube.com/m?continue=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3Dx' ), null );
+t( 'probe: rate limit and missing video are unknown', [ Youtube::parse_probe( 429, '' ), Youtube::parse_probe( 404, '' ) ], [ null, null ] );
+t( 'probe: over 180 seconds needs no request', Youtube::probe_short( 'AAAAAAAAAAA', 181 ), false );
+t( 'guess: short landscape video is not a Short', Youtube::looks_short( [ 'duration' => 60, 'landscape' => true ] ), false );
+t( 'guess: short portrait video is a Short', Youtube::looks_short( [ 'duration' => 60, 'landscape' => false ] ), true );
+
 // ---- v0.7: languages without spaces, script detection
 t( 'words: Chinese characters converted to words', Quality_Gate::word_count( str_repeat( '这是一个测试', 100 ), 'zh' ), 300 );
 t( 'words: Latin text unchanged without language', Quality_Gate::word_count( 'satu dua tiga' ), 3 );

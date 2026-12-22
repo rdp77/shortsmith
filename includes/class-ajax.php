@@ -166,7 +166,7 @@ class Ajax {
 				foreach ( $recent as $v ) {
 					$d       = $details[ $v['video_id'] ] ?? null;
 					$lines[] = $d
-						? sprintf( '%s | %d detik | %s | %s', $v['video_id'], $d['duration'], ( $d['duration'] > 0 && $d['duration'] <= Youtube::SHORTS_MAX_SECONDS ) ? 'Shorts' : 'bukan Shorts', mb_substr( $d['title'], 0, 50 ) )
+						? sprintf( '%s | %d detik | %s | %s', $v['video_id'], $d['duration'], ( Youtube::probe_short( $v['video_id'], $d['duration'] ) ?? Youtube::looks_short( $d ) ) ? 'Shorts' : 'bukan Shorts', mb_substr( $d['title'], 0, 50 ) )
 						: $v['video_id'] . ' | detail tidak tersedia (private/dihapus)';
 				}
 			} catch ( \Throwable $e ) {

@@ -77,7 +77,7 @@ Each language is a separate AI call: the first language (the transcript's langua
 flowchart TD
     A["Weekly scheduler (site timezone)<br/>or Process now / WP-CLI"] --> B["Fetch 50 latest uploads per channel<br/>(YouTube Data API, RSS fallback)"]
     B --> C{"New video?"}
-    C -- Yes --> D{"Short? (≤ 180 s)"}
+    C -- Yes --> D{"Short? (checked via<br/>youtube.com/shorts/ID)"}
     D -- No --> SK["Status: skipped"]
     D -- Yes --> PEN["Status: pending"]
     C -- No --> QU

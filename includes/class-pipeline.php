@@ -52,6 +52,7 @@ class Pipeline {
 				$ok = true;
 				if ( $fresh ) {
 					Progress::merge( [ 'message' => 'Mengambil daftar upload YouTube dan mendeteksi video baru...' ] );
+					$this->recheck_shorts();
 					$ok = $this->discover();
 				}
 
@@ -198,7 +199,8 @@ class Pipeline {
 				continue;
 			}
 
-			$is_short = $det['duration'] > 0 && $det['duration'] <= Youtube::SHORTS_MAX_SECONDS;
+			$probe    = Youtube::probe_short( $id, $det['duration'] );
+			$is_short = $probe ?? Youtube::looks_short( $det );
 			$title    = '' !== $det['title'] ? $det['title'] : $v['title'];
 
 			$saved = $wpdb->insert(
@@ -210,6 +212,7 @@ class Pipeline {
 					'yt_tags'           => $det['tags'],
 					'published_at'      => $v['published'],
 					'duration_seconds'  => $det['duration'],
+					'is_short'          => null === $probe ? null : (int) $probe, // NULL is rechecked in the next run.
 					'status'            => $is_short ? 'pending' : 'skipped',
 					'error'             => $is_short ? null : "Bukan Shorts (durasi {$det['duration']} detik).",
 					'remote_title_hash' => sha1( $title ),
@@ -221,9 +224,31 @@ class Pipeline {
 				Logger::error( 'video_insert_failed', 'Video baru gagal disimpan ke database, akan dicoba lagi di run berikutnya.', $id, [ 'db_error' => $wpdb->last_error, 'title' => $title ] );
 				continue;
 			}
-			Logger::info( $is_short ? 'video_found' : 'video_skipped', $is_short ? 'Shorts baru ditemukan.' : "Dilewati: durasi {$det['duration']} detik.", $id );
+			Logger::info( $is_short ? 'video_found' : 'video_skipped', $is_short ? 'Shorts baru ditemukan.' : "Dilewati: bukan Shorts (durasi {$det['duration']} detik).", $id );
 		}
 		return true;
+	}
+
+	/**
+	 * Confirm videos whose type was only guessed (stored before v0.8.1, or YouTube gave no answer) and move them to
+	 * the right status. Videos that already have an article or a dry-run result are left alone.
+	 */
+	private function recheck_shorts(): void {
+		global $wpdb;
+		$rows = (array) $wpdb->get_results( 'SELECT id, video_id, status, duration_seconds FROM ' . Db::table( 'videos' ) . " WHERE is_short IS NULL AND status IN ('pending','failed','needs_transcript','skipped') ORDER BY published_at ASC, id ASC LIMIT 50", ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
+		foreach ( $rows as $row ) {
+			$duration = (int) $row['duration_seconds'];
+			$is_short = Youtube::probe_short( (string) $row['video_id'], $duration );
+			if ( null === $is_short ) {
+				continue;
+			}
+			$data = [ 'is_short' => (int) $is_short ];
+			if ( $is_short === ( 'skipped' === $row['status'] ) ) { // The stored status contradicts YouTube.
+				$data += [ 'status' => $is_short ? 'pending' : 'skipped', 'error' => $is_short ? null : "Bukan Shorts (durasi {$duration} detik)." ];
+				Logger::info( 'type_corrected', $is_short ? 'Ternyata Shorts, masuk antrean.' : 'Ternyata bukan Shorts, dilewati.', (string) $row['video_id'] );
+			}
+			$this->update( (int) $row['id'], $data );
+		}
 	}
 
 	private function queue( string $only, int $limit = 0, string $since = '' ): array {
