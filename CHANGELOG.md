@@ -2,6 +2,11 @@
 
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
+## [0.14.4] - 2026-12-22
+
+### Changed
+- **Hasil dry-run per bahasa** tampil sebagai panel terpisah yang bisa dibuka-tutup: jumlah kata, hasil quality gate, data SEO, isi artikel, dan FAQ.
+
 ## [0.14.3] - 2026-12-22
 
 ### Fixed

@@ -217,6 +217,28 @@
 .ss-tr-sub details+details{margin-top:8px}
 .ss-tr-sub summary,.ss-ctx summary{cursor:pointer;font-weight:550}
 .ss-tr-sub textarea{width:100%;min-height:120px;margin:8px 0}
+.ss-tr-sub summary+.ss-preview{margin-top:10px}
+.ss-preview__lang{margin-right:6px}
+.ss-preview .ss-badges{display:inline-flex;vertical-align:middle}
+.ss-preview ul.ss-note{margin:10px 0 0;padding-left:26px;list-style:disc}
+.ss-preview ul.ss-note li{margin:0}
+.ss-preview h4{margin:18px 0 6px;font-size:13px;color:var(--ss-ink)}
+.ss-preview dl{margin:10px 0 0}
+.ss-preview dt{color:var(--ss-muted);font-size:12.5px;font-weight:600}
+.ss-preview dd{margin:0;overflow-wrap:anywhere;line-height:1.55}
+.ss-preview__facts>div{display:grid;grid-template-columns:140px minmax(0,1fr);gap:12px;padding:8px 0;border-top:1px solid var(--ss-line-soft)}
+.ss-preview dl.ss-preview__faq{margin-top:0}
+.ss-preview__faq>div{padding:8px 0;border-top:1px solid var(--ss-line-soft)}
+.ss-preview__faq dt{margin-bottom:2px;color:var(--ss-ink);font-size:13px}
+.ss-preview__body{max-height:420px;overflow:auto;padding:4px 16px 12px;border:1px solid var(--ss-line);border-radius:var(--ss-r-sm);background:var(--ss-canvas);font-size:14px;line-height:1.65;overflow-wrap:anywhere}
+.ss-preview__body:focus-visible{outline:2px solid var(--ss-focus);outline-offset:2px}
+.ss-preview__body>*{max-width:75ch}
+.ss-preview__body h2{margin:20px 0 6px;padding:0;font-size:17px;line-height:1.35}
+.ss-preview__body h3{margin:14px 0 4px;font-size:14.5px}
+.ss-preview__body p{margin:8px 0;font-size:inherit;line-height:inherit}
+.ss-preview__body ul{padding-left:20px;list-style:disc}
+.ss-preview__body ol{margin-left:0;padding-left:22px}
+.ss-preview__body pre{overflow:auto}
 .ss-pre{margin:8px 0 0;white-space:pre-wrap;max-height:260px;overflow:auto;font-size:12.5px;line-height:1.6}
 
 /* Log table */
@@ -279,6 +301,8 @@
 	.ss-field{grid-template-columns:1fr}
 	.ss-search{flex:1 1 100%}
 	.ss-kv th{width:40%}
+	.ss-preview__facts>div{grid-template-columns:1fr;gap:2px}
+	.ss-tr-sub summary{min-height:44px;align-content:center}
 	.ss-wrap{--ss-control-h:44px}
 	.wp-core-ui .ss-wrap .button,.wp-core-ui .ss-wrap .button-small{min-height:44px}
 		.ss-actions .button{flex:1 1 auto}

@@ -532,7 +532,7 @@ class Admin {
 		if ( $transcript || $processable || ( 'dryrun' === $status && ! empty( $r['payload'] ) ) ) {
 			echo '<tr class="ss-tr-sub" data-key="' . esc_attr( $vid ) . ':sub"><td colspan="6">';
 			if ( 'dryrun' === $status && ! empty( $r['payload'] ) ) {
-				self::payload_preview( (string) $r['payload'] );
+				self::payload_preview( $r );
 			}
 			echo '<details><summary>Transkrip' . ( $transcript ? ' (' . (int) $t_words . ' kata)' : '' ) . '</summary>';
 			if ( $processable ) {
@@ -545,26 +545,62 @@ class Admin {
 		}
 	}
 
-	private static function payload_preview( string $json ): void {
-		$data = json_decode( $json, true );
-		if ( ! is_array( $data ) ) {
+	/** Dry-run result: one collapsible panel per language, the first one open. */
+	private static function payload_preview( array $row ): void {
+		$articles = array_filter( (array) json_decode( (string) $row['payload'], true ), 'is_array' );
+		if ( ! $articles ) {
 			return;
 		}
-		echo '<details open><summary>Hasil dry-run</summary>';
-		foreach ( $data as $lang => $a ) {
-			if ( empty( $a ) || ! is_array( $a ) ) {
-				continue;
+		echo '<details open><summary>Hasil dry-run (' . count( $articles ) . ' bahasa)</summary>';
+		$open = ' open';
+		foreach ( $articles as $lang => $article ) {
+			self::article_preview( (string) $lang, $article, $row, $open );
+			$open = '';
+		}
+		echo '</details>';
+	}
+
+	private static function article_preview( string $lang, array $a, array $row, string $open ): void {
+		$html   = (string) ( $a['content_html'] ?? '' );
+		$title  = (string) ( $a['title'] ?? '' );
+		$meta   = (string) ( $a['meta_description'] ?? '' );
+		$words  = Quality_Gate::word_count( Quality_Gate::plain( $html ), $lang );
+		$issues = Quality_Gate::check( $a, $lang, Settings::min_words(), 'plain' !== $row['ai_mode'], (string) $row['title'] );
+		$facts  = [
+			'Judul'            => $title . ' (' . mb_strlen( $title ) . ' karakter)',
+			'Focus keyword'    => (string) ( $a['focus_keyword'] ?? '' ),
+			'Slug'             => (string) ( $a['slug'] ?? '' ),
+			'Meta description' => '' !== $meta ? $meta . ' (' . mb_strlen( $meta ) . ' karakter)' : '',
+			'Tag'              => implode( ', ', (array) ( $a['tags'] ?? [] ) ),
+			'Ringkasan'        => (string) ( $a['summary'] ?? '' ),
+		];
+
+		echo '<details class="ss-preview"' . $open . '><summary><span class="ss-preview__lang">' . esc_html( Languages::name( $lang ) ) . '</span> <span class="ss-badges">'; // phpcs:ignore WordPress.Security.EscapeOutput
+		echo self::badge( $words . ' kata' ) . self::badge( $issues ? count( $issues ) . ' masalah' : 'Lolos quality gate', $issues ? 'warn' : 'success' ); // phpcs:ignore WordPress.Security.EscapeOutput
+		echo '</span></summary>';
+
+		if ( $issues ) {
+			echo '<ul class="ss-note">';
+			foreach ( $issues as $issue ) {
+				echo '<li>' . esc_html( str_replace( "[{$lang}] ", '', $issue ) ) . '</li>';
 			}
-			echo '<h4>' . esc_html( strtoupper( (string) $lang ) . ': ' . ( $a['title'] ?? '' ) ) . '</h4>';
-			echo '<p><em>' . esc_html( $a['meta_description'] ?? '' ) . '</em></p>';
-			echo wp_kses_post( $a['content_html'] ?? '' );
-			if ( ! empty( $a['faq'] ) ) {
-				echo '<ul>';
-				foreach ( (array) $a['faq'] as $f ) {
-					echo '<li><strong>' . esc_html( $f['q'] ?? '' ) . '</strong> ' . esc_html( $f['a'] ?? '' ) . '</li>';
-				}
-				echo '</ul>';
+			echo '</ul>';
+		}
+
+		echo '<dl class="ss-preview__facts">';
+		foreach ( array_filter( $facts ) as $label => $value ) {
+			echo '<div><dt>' . esc_html( $label ) . '</dt><dd>' . esc_html( $value ) . '</dd></div>';
+		}
+		echo '</dl>';
+
+		echo '<h4>Isi artikel</h4><div class="ss-preview__body" lang="' . esc_attr( $lang ) . '" tabindex="0" role="region" aria-label="' . esc_attr( 'Isi artikel ' . Languages::name( $lang ) ) . '">' . wp_kses_post( $html ) . '</div>';
+
+		if ( ! empty( $a['faq'] ) ) {
+			echo '<h4>FAQ (' . count( (array) $a['faq'] ) . ')</h4><dl class="ss-preview__faq" lang="' . esc_attr( $lang ) . '">';
+			foreach ( (array) $a['faq'] as $f ) {
+				echo '<div><dt>' . esc_html( $f['q'] ?? '' ) . '</dt><dd>' . esc_html( $f['a'] ?? '' ) . '</dd></div>';
 			}
+			echo '</dl>';
 		}
 		echo '</details>';
 	}
