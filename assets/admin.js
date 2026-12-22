@@ -412,6 +412,7 @@
 			if (userBusy) { return; }
 			var f = e.target;
 			var btn = $('button', f);
+			if (btn.dataset.confirm && !confirm(btn.dataset.confirm)) { return; }
 			var fd = new FormData(f);
 			fd.set('_wp_http_referer', location.pathname + location.search);
 			btn.disabled = true;

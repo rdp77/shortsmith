@@ -302,6 +302,11 @@ t( 'title: no source title skips the check', $title_issue( 'Judul fitur aman', '
 t( 'title: plain mode keeps the video title', $title_issue( 'Judul fitur aman', 'Judul fitur aman', false ), false );
 t( 'prompt: forbids copying the video title', str_contains( $sys, 'DILARANG menyalin judul video' ), true );
 
+// ---- Ajax::can_process
+t( 'process: skipped video without articles', Shortsmith\Ajax::can_process( 'skipped', [] ), true );
+t( 'process: skipped video with articles is blocked', Shortsmith\Ajax::can_process( 'skipped', [ 'id' => 5 ] ), false );
+t( 'process: published video is blocked', Shortsmith\Ajax::can_process( 'published', [ 'id' => 5 ] ), false );
+
 // ---- Title::clean
 foreach ( [
 	'Cara pakai Laravel Queue 🔥🚀 #shorts #laravel' => 'Cara pakai Laravel Queue',

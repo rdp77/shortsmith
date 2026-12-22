@@ -2,6 +2,14 @@
 
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
+## [0.13.0] - 2026-12-22
+
+### Added
+- Kolom Artikel punya tautan **Edit** dan **Lihat** per bahasa. Artikel draft atau terjadwal memakai **Pratinjau**. Semua terbuka di tab baru.
+
+### Changed
+- **Tandai bukan Shorts** kini ada di semua video, termasuk yang sudah punya artikel. Setelah konfirmasi, artikelnya ditarik ke draft (tidak dihapus) dan video pindah ke tab **Dilewati**. **Tandai sebagai Shorts** mengembalikan video ke tab Draft tanpa membuat artikel ganda.
+
 ## [0.12.0] - 2026-12-22
 
 ### Changed

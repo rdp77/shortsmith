@@ -131,7 +131,7 @@
 .ss-langs{display:flex;flex-wrap:wrap;gap:6px}
 .ss-lang{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:3px 9px;border-radius:8px;border:1px solid transparent;font-size:12px;font-weight:700;text-decoration:none;line-height:1.5}
 .ss-lang small{font-weight:500;font-size:11px}
-a.ss-lang:hover{border-color:currentColor}
+.ss-article{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .ss-lang--success{background:var(--ss-ok-soft);color:var(--ss-ok)}
 .ss-lang--info{background:var(--ss-info-soft);color:var(--ss-info)}
 .ss-lang--warn{background:var(--ss-warn-soft);color:var(--ss-warn)}
@@ -188,10 +188,10 @@ a.ss-lang:hover{border-color:currentColor}
 .ss-kv tr+tr>*{border-top:1px solid var(--ss-line-soft)}
 
 /* Video table */
-.ss-table--videos .c-video{width:31%}
+.ss-table--videos .c-video{width:27%}
 .ss-table--videos .c-status{width:17%}
 .ss-table--videos .c-trans{width:11%}
-.ss-table--videos .c-posts{width:10%}
+.ss-table--videos .c-posts{width:14%}
 .ss-table--videos .c-ai{width:12%}
 .ss-table--videos .c-act{width:19%}
 .ss-vcell{display:flex;gap:12px;align-items:flex-start}

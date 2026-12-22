@@ -379,6 +379,11 @@ class Ajax {
 	// "processing" is included: the button is only active when no live run exists (checked via Lock), so that status must be left over from a dead process.
 	const PROCESSABLE = [ 'pending', 'processing', 'failed', 'needs_transcript', 'dryrun', 'duplicate', 'skipped' ];
 
+	/** A skipped video can still have articles (marked "not Shorts" by hand): processing it again would duplicate them. */
+	public static function can_process( string $status, array $posts ): bool {
+		return in_array( $status, self::PROCESSABLE, true ) && ! ( 'skipped' === $status && $posts );
+	}
+
 	/** @return array{0:string,1:string,2:string[]} [video_id, mode, langs]; mode: ai|plain|complete|refresh|'' */
 	private static function target(): array {
 		$vid   = preg_replace( '/[^A-Za-z0-9_-]/', '', sanitize_text_field( wp_unslash( $_POST['video_id'] ?? '' ) ) ); // phpcs:ignore WordPress.Security.NonceVerification
@@ -390,11 +395,11 @@ class Ajax {
 	/** Prepares one video for reprocessing. Returns an error message, or '' when ready. */
 	private static function prepare_video( string $vid ): string {
 		global $wpdb;
-		$status = $wpdb->get_var( $wpdb->prepare( 'SELECT status FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', $vid ) ); // phpcs:ignore WordPress.DB.PreparedSQL
-		if ( null === $status ) {
+		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT status, posts_json, post_id_id, post_id_en FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', $vid ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
+		if ( ! $row ) {
 			return 'Video tidak ditemukan.';
 		}
-		if ( ! in_array( $status, self::PROCESSABLE, true ) ) {
+		if ( ! self::can_process( (string) $row['status'], Languages::posts_map( $row ) ) ) {
 			return 'Video ini sudah punya artikel; edit artikelnya langsung, tarik ke draft, atau lengkapi bahasa yang belum ada.';
 		}
 		$wpdb->update( Db::table( 'videos' ), [ 'status' => 'pending', 'attempts' => 0, 'error' => null, 'updated_at' => Db::now() ], [ 'video_id' => $vid ] );

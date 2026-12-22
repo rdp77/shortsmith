@@ -6,9 +6,6 @@ defined( 'ABSPATH' ) || exit;
 class Admin {
 	const NONCE = 'shortsmith_action';
 
-	/** Statuses that may be processed directly. Videos that already have an article are not reprocessed to avoid duplicate posts. */
-	const PROCESSABLE = Ajax::PROCESSABLE;
-
 	/** Video status => [label, tone]. */
 	const STATUS = [
 		'pending'          => [ 'Menunggu', 'neutral' ],
@@ -45,16 +42,30 @@ class Admin {
 		return self::badge( $label, $tone );
 	}
 
-	/** Language badge: edit link if the article exists, otherwise a "missing" marker. */
+	/** One article language: status badge plus edit and view links, or a "missing" marker. */
 	public static function lang_badge( string $code, int $post_id ): string {
 		$label = strtoupper( $code );
-		if ( $post_id > 0 && get_edit_post_link( $post_id ) ) {
-			$st   = (string) get_post_status( $post_id );
-			$tone = [ 'publish' => 'success', 'future' => 'info', 'draft' => 'warn', 'pending' => 'warn', 'private' => 'neutral' ][ $st ] ?? 'neutral';
-			$name = [ 'publish' => 'terbit', 'future' => 'terjadwal', 'draft' => 'draft' ][ $st ] ?? $st;
-			return '<a class="ss-lang ss-lang--' . esc_attr( $tone ) . '" href="' . esc_url( get_edit_post_link( $post_id ) ) . '" title="' . esc_attr( Languages::name( $code ) . ' - ' . $name . ' (#' . $post_id . ')' ) . '">' . esc_html( $label ) . '<small>#' . (int) $post_id . '</small></a>';
+		$lang  = Languages::name( $code );
+		$edit  = $post_id > 0 ? get_edit_post_link( $post_id ) : '';
+		if ( ! $edit ) {
+			return '<span class="ss-lang ss-lang--missing" title="' . esc_attr( $lang . ' belum dibuat' ) . '">' . esc_html( $label ) . '<small>belum</small></span>';
 		}
-		return '<span class="ss-lang ss-lang--missing" title="' . esc_attr( Languages::name( $code ) . ' belum dibuat' ) . '">' . esc_html( $label ) . '<small>belum</small></span>';
+
+		$st   = (string) get_post_status( $post_id );
+		$tone = [ 'publish' => 'success', 'future' => 'info', 'draft' => 'warn', 'pending' => 'warn', 'private' => 'neutral' ][ $st ] ?? 'neutral';
+		$name = [ 'publish' => 'terbit', 'future' => 'terjadwal', 'draft' => 'draft' ][ $st ] ?? $st;
+		$html = '<span class="ss-lang ss-lang--' . esc_attr( $tone ) . '" title="' . esc_attr( "{$lang} - {$name}" ) . '">' . esc_html( $label ) . '<small>#' . (int) $post_id . '</small></span>';
+		$html .= self::article_link( $edit, 'Edit', $lang );
+		if ( 'trash' !== $st ) { // A trashed post has no page to open.
+			$live  = in_array( $st, [ 'publish', 'private' ], true );
+			$html .= self::article_link( (string) ( $live ? get_permalink( $post_id ) : get_preview_post_link( $post_id ) ), $live ? 'Lihat' : 'Pratinjau', $lang );
+		}
+		return '<div class="ss-article">' . $html . '</div>';
+	}
+
+	/** Opens in a new tab, so the video list stays where it is. */
+	private static function article_link( string $url, string $label, string $lang ): string {
+		return '<a class="button button-small" href="' . esc_url( $url ) . '" target="_blank" rel="noopener" aria-label="' . esc_attr( "{$label} artikel {$lang} (tab baru)" ) . '">' . esc_html( $label ) . '</a>';
 	}
 
 	const AUTHOR_NAME = 'rdp77';
@@ -183,16 +194,26 @@ class Admin {
 		$vid = sanitize_text_field( wp_unslash( $_POST['video_id'] ?? '' ) );
 		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', $vid ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
 		if ( $row ) {
-			foreach ( Languages::posts_map( $row ) as $pid ) {
-				wp_update_post( [ 'ID' => (int) $pid, 'post_status' => 'draft' ] );
-			}
+			self::unpublish( Languages::posts_map( $row ) );
 			$wpdb->update( Db::table( 'videos' ), [ 'status' => 'drafted', 'updated_at' => Db::now() ], [ 'video_id' => $vid ] );
 			Logger::info( 'pulled_to_draft', 'Semua artikel video ditarik ke draft secara manual.', $vid );
 		}
 		self::back( 'shortsmith', 'Artikel ditarik ke draft.' );
 	}
 
-	/** Manual override of the Shorts detection. is_short is no longer NULL, so the automatic recheck leaves it alone. */
+	/** Move live and scheduled articles back to draft. Trashed posts are left alone. */
+	private static function unpublish( array $posts ): void {
+		foreach ( $posts as $pid ) {
+			if ( in_array( get_post_status( (int) $pid ), [ 'publish', 'future', 'private' ], true ) ) {
+				wp_update_post( [ 'ID' => (int) $pid, 'post_status' => 'draft' ] );
+			}
+		}
+	}
+
+	/**
+	 * Manual override of the Shorts detection. is_short is no longer NULL, so the automatic recheck leaves it alone.
+	 * Existing articles are never deleted: they go to draft, and marking the video as Shorts again brings the row back as a draft.
+	 */
 	public static function handle_mark_type(): void {
 		self::guard();
 		if ( Lock::held() ) {
@@ -201,16 +222,25 @@ class Admin {
 		global $wpdb;
 		$vid      = sanitize_text_field( wp_unslash( $_POST['video_id'] ?? '' ) );
 		$is_short = ! empty( $_POST['is_short'] );
-		$status   = (string) $wpdb->get_var( $wpdb->prepare( 'SELECT status FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', $vid ) ); // phpcs:ignore WordPress.DB.PreparedSQL
-		if ( ! in_array( $status, self::PROCESSABLE, true ) || $is_short !== ( 'skipped' === $status ) ) {
-			self::back( 'shortsmith', 'Jenis video tidak diubah: video tidak ditemukan, sudah punya artikel, atau sudah ditandai.' );
+		$row      = $wpdb->get_row( $wpdb->prepare( 'SELECT status, posts_json, post_id_id, post_id_en FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', $vid ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
+		if ( ! $row || $is_short !== ( 'skipped' === $row['status'] ) ) {
+			self::back( 'shortsmith', 'Jenis video tidak diubah: video tidak ditemukan atau sudah ditandai.' );
+		}
+		$posts = Languages::posts_map( $row );
+		if ( ! $is_short ) {
+			self::unpublish( $posts );
 		}
 		$data = $is_short
-			? [ 'is_short' => 1, 'status' => 'pending', 'attempts' => 0, 'error' => null ]
+			? [ 'is_short' => 1, 'status' => $posts ? 'drafted' : 'pending', 'attempts' => 0, 'error' => null ]
 			: [ 'is_short' => 0, 'status' => 'skipped', 'error' => 'Ditandai manual: bukan Shorts.' ];
 		Db::update( 'videos', $data, [ 'video_id' => $vid ] );
-		Logger::info( 'type_marked', $is_short ? 'Ditandai manual sebagai Shorts, masuk antrean.' : 'Ditandai manual sebagai bukan Shorts, dilewati.', $vid );
-		self::back( 'shortsmith', $is_short ? 'Video ditandai sebagai Shorts dan masuk antrean.' : 'Video ditandai bukan Shorts dan dipindah ke tab Dilewati.' );
+		if ( $is_short ) {
+			$msg = 'Video ditandai sebagai Shorts' . ( $posts ? '. Artikelnya tetap draft.' : ' dan masuk antrean.' );
+		} else {
+			$msg = 'Video ditandai bukan Shorts dan dipindah ke tab Dilewati.' . ( $posts ? ' Artikelnya ditarik ke draft.' : '' );
+		}
+		Logger::info( 'type_marked', $msg, $vid, [ 'post_ids' => $posts ] );
+		self::back( 'shortsmith', $msg );
 	}
 
 	public static function handle_save_transcript(): void {
@@ -401,10 +431,10 @@ class Admin {
 	private static function video_row( array $r, array $targets ): void {
 		$vid         = (string) $r['video_id'];
 		$status      = (string) $r['status'];
-		$processable = in_array( $status, self::PROCESSABLE, true );
 		$transcript  = trim( (string) ( $r['transcript'] ?? '' ) );
 		$t_words     = $transcript ? Quality_Gate::word_count( $transcript ) : 0;
 		$posts       = Languages::posts_map( $r );
+		$processable = Ajax::can_process( $status, $posts );
 		$missing     = $posts ? Languages::missing( $targets, $posts ) : [];
 
 		echo '<tr class="ss-tr" data-key="' . esc_attr( $vid ) . '">';
@@ -473,11 +503,10 @@ class Admin {
 			echo '<button type="button" class="button button-small" data-ss-process data-video="' . esc_attr( $vid ) . '" data-mode="plain">Buat artikel tanpa AI</button>';
 			echo '<button type="button" class="button button-small" data-ss-process data-video="' . esc_attr( $vid ) . '" data-mode="ai" data-dry="1">Dry-run</button>';
 		}
-		if ( $processable ) {
-			$skipped = 'skipped' === $status;
-			self::form_open( 'mark_type' );
-			echo '<input type="hidden" name="video_id" value="' . esc_attr( $vid ) . '"><input type="hidden" name="is_short" value="' . ( $skipped ? '1' : '0' ) . '"><button class="button button-small">' . ( $skipped ? 'Tandai sebagai Shorts' : 'Tandai bukan Shorts' ) . '</button></form>';
-		}
+		$skipped = 'skipped' === $status;
+		$confirm = $posts && ! $skipped ? ' data-confirm="Artikel video ini akan ditarik ke draft dan tidak tampil di situs. Lanjutkan?"' : '';
+		self::form_open( 'mark_type' );
+		echo '<input type="hidden" name="video_id" value="' . esc_attr( $vid ) . '"><input type="hidden" name="is_short" value="' . ( $skipped ? '1' : '0' ) . '"><button class="button button-small"' . $confirm . '>' . ( $skipped ? 'Tandai sebagai Shorts' : 'Tandai bukan Shorts' ) . '</button></form>'; // phpcs:ignore WordPress.Security.EscapeOutput
 		if ( in_array( $status, [ 'published', 'scheduled' ], true ) ) {
 			self::form_open( 'to_draft' );
 			echo '<input type="hidden" name="video_id" value="' . esc_attr( $vid ) . '"><button class="button button-small">Tarik ke draft</button></form>';
