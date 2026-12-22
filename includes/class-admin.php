@@ -545,22 +545,20 @@ class Admin {
 		}
 	}
 
-	/** Dry-run result: one collapsible panel per language, the first one open. */
+	/** Dry-run result: one collapsible panel per language. Everything starts closed to keep the list short. */
 	private static function payload_preview( array $row ): void {
 		$articles = array_filter( (array) json_decode( (string) $row['payload'], true ), 'is_array' );
 		if ( ! $articles ) {
 			return;
 		}
-		echo '<details open><summary>Hasil dry-run (' . count( $articles ) . ' bahasa)</summary>';
-		$open = ' open';
+		echo '<details><summary>Hasil dry-run (' . count( $articles ) . ' bahasa)</summary>';
 		foreach ( $articles as $lang => $article ) {
-			self::article_preview( (string) $lang, $article, $row, $open );
-			$open = '';
+			self::article_preview( (string) $lang, $article, $row );
 		}
 		echo '</details>';
 	}
 
-	private static function article_preview( string $lang, array $a, array $row, string $open ): void {
+	private static function article_preview( string $lang, array $a, array $row ): void {
 		$html   = (string) ( $a['content_html'] ?? '' );
 		$title  = (string) ( $a['title'] ?? '' );
 		$meta   = (string) ( $a['meta_description'] ?? '' );
@@ -575,7 +573,7 @@ class Admin {
 			'Ringkasan'        => (string) ( $a['summary'] ?? '' ),
 		];
 
-		echo '<details class="ss-preview"' . $open . '><summary><span class="ss-preview__lang">' . esc_html( Languages::name( $lang ) ) . '</span> <span class="ss-badges">'; // phpcs:ignore WordPress.Security.EscapeOutput
+		echo '<details class="ss-preview"><summary><span class="ss-preview__lang">' . esc_html( Languages::name( $lang ) ) . '</span> <span class="ss-badges">';
 		echo self::badge( $words . ' kata' ) . self::badge( $issues ? count( $issues ) . ' masalah' : 'Lolos quality gate', $issues ? 'warn' : 'success' ); // phpcs:ignore WordPress.Security.EscapeOutput
 		echo '</span></summary>';
 

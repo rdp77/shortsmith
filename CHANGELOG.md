@@ -2,6 +2,11 @@
 
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
+## [0.14.5] - 2026-12-22
+
+### Changed
+- Hasil dry-run tertutup dari awal, termasuk panel tiap bahasa, supaya daftar video tidak panjang.
+
 ## [0.14.4] - 2026-12-22
 
 ### Changed
