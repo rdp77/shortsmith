@@ -761,7 +761,7 @@ class Pipeline {
 	 * Rewrite published AI articles whose prompt version is older than Prompt::VERSION, in place.
 	 *
 	 * @param string $only A specific video ID, or empty for the oldest outdated videos (max videos per run).
-	 * @return array<string,int> stats: refreshed, skipped, failed.
+	 * @return array<string,int> stats: refreshed, refreshed_partly, skipped, failed.
 	 */
 	public function run_refresh( string $only = '' ): array {
 		[ $stats ] = $this->locked(
@@ -803,7 +803,7 @@ class Pipeline {
 		return (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . Db::table( 'videos' ) . " WHERE status IN ('published','scheduled','drafted') AND model <> '' AND prompt_version <> %s", Prompt::VERSION ) ); // phpcs:ignore WordPress.DB.PreparedSQL
 	}
 
-	/** @return string refreshed | skipped | failed */
+	/** @return string refreshed | refreshed_partly | skipped | failed */
 	private function refresh_one( array $row ): string {
 		$vid   = (string) $row['video_id'];
 		$id    = (int) $row['id'];
@@ -862,7 +862,7 @@ class Pipeline {
 				] + ( $complete ? [ 'prompt_version' => Prompt::VERSION ] : [] )
 			);
 			Logger::info( 'article_refreshed', 'Artikel diperbarui ke prompt ' . Prompt::VERSION . ': ' . implode( ', ', array_map( fn( $l, $p ) => strtoupper( $l ) . " #{$p}", array_keys( $updated ), $updated ) ) . '.', $vid );
-			return 'refreshed';
+			return $complete ? 'refreshed' : 'refreshed_partly';
 		} catch ( \Throwable $e ) {
 			// Status and live posts stay unchanged.
 			$this->update( $id, [ 'error' => mb_substr( "Perbarui artikel gagal [{$step}]: " . $e->getMessage(), 0, 500 ) ] );

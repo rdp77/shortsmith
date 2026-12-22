@@ -2,6 +2,12 @@
 
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
+## [0.14.3] - 2026-12-22
+
+### Fixed
+- Daftar video tidak diperbarui selama job berjalan bila halaman WordPress butuh lebih dari 3 detik untuk dimuat. Daftar kini juga selalu diperbarui saat job selesai.
+- Ringkasan job membedakan artikel yang diperbarui penuh (`refreshed`) dan sebagian (`refreshed_partly`, ada bahasa yang gagal).
+
 ## [0.14.2] - 2026-12-22
 
 ### Fixed

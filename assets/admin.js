@@ -183,6 +183,7 @@
 	};
 	var timer = null;
 	var loopId = 0;
+	var wasRunning = false;
 	var note = ''; // Result of the last click. Stays visible while idle, instead of the generic "last run" text.
 
 	function say(text) {
@@ -279,7 +280,9 @@
 	function poll() {
 		return post({ action: 'shortsmith_progress' }).then(function (res) {
 			if (!res || !res.success) { throw new Error('Status job tidak bisa dibaca. Muat ulang halaman.'); }
-			if (list && res.data.rev !== list.dataset.rev) { refreshList(); }
+			var finished = wasRunning && !res.data.running;
+			wasRunning = res.data.running;
+			if (list && (finished || res.data.rev !== list.dataset.rev)) { refreshList(finished); }
 			return render(res.data);
 		}).catch(function (err) {
 			el.state.className = 'ss-badge ss-badge--danger';
@@ -381,9 +384,24 @@
 		});
 	}
 
-	function refreshList() {
-		if (!list || userBusy) { return Promise.resolve(); }
-		return requestPage(location.href).catch(function () { live.textContent = 'Gagal memperbarui daftar, dicoba lagi otomatis.'; });
+	var refreshing = false;
+	var refreshAgain = false;
+
+	/**
+	 * One automatic refresh at a time: on a slow server, a new request per poll would cancel the previous one forever.
+	 * must = something just finished, so a page requested before that moment is not enough.
+	 */
+	function refreshList(must) {
+		if (!list || userBusy) { return; }
+		if (refreshing) { refreshAgain = refreshAgain || !!must; return; }
+		refreshing = true;
+		requestPage(location.href).catch(function () {
+			live.textContent = 'Gagal memperbarui daftar, dicoba lagi otomatis.';
+		}).then(function () {
+			var again = refreshAgain;
+			refreshing = refreshAgain = false;
+			if (again) { refreshList(); }
+		});
 	}
 
 	/** Request started by the user: shows the loading state and blocks automatic refreshes until it is done. */
@@ -539,7 +557,7 @@
 		b.disabled = true;
 		b.textContent = 'Mengambil...';
 		post({ action: 'shortsmith_fetch_transcript', video_id: b.dataset.video }).then(function (res) {
-			if (res && res.success && res.data.ok) { toast('Transkrip disimpan.'); refreshList(); } else { alert((res && res.data && res.data.lines ? res.data.lines.join('\n') : 'Gagal mengambil transkrip.')); }
+			if (res && res.success && res.data.ok) { toast('Transkrip disimpan.'); refreshList(true); } else { alert((res && res.data && res.data.lines ? res.data.lines.join('\n') : 'Gagal mengambil transkrip.')); }
 			b.disabled = false; b.textContent = old;
 		}).catch(function (err) { alert(err.message); b.disabled = false; b.textContent = old; });
 	});
@@ -554,7 +572,7 @@
 		post({ action: 'shortsmith_repair_polylang', video_id: b.dataset.video }).then(function (res) {
 			var d = res && res.data;
 			alert(d && d.lines ? d.title + '\n\n' + d.lines.join('\n') : 'Permintaan gagal.');
-			refreshList();
+			refreshList(true);
 			b.disabled = false; b.textContent = old;
 		}).catch(function (err) { alert(err.message); b.disabled = false; b.textContent = old; });
 	});
