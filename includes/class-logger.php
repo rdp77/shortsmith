@@ -19,7 +19,7 @@ class Logger {
 		);
 		// Log table is not writable (not migrated yet, DB error): do not lose the trail entirely.
 		if ( false === $saved ) {
-			error_log( "[Shortsmith] {$level} {$event} {$video_id}: {$message} | log DB gagal: {$wpdb->last_error}" ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions
+			error_log( "[Shortsmith] {$level} {$event} {$video_id}: {$message} | could not write to the log table: {$wpdb->last_error}" ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions
 		}
 	}
 

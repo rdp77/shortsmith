@@ -5,16 +5,16 @@ A personal WordPress plugin that turns **your own YouTube Shorts** into two arti
 - PHP 8.1+, WordPress 6.0+
 - No OAuth: static API keys only (YouTube Data API, Supadata, and an OpenAI-compatible endpoint such as Gemini or OpenAI)
 
-> The admin UI is in Indonesian. Button and menu labels below are quoted exactly as they appear, with an English translation in parentheses.
+> The admin UI is in English. Button and menu labels below are quoted exactly as they appear.
 
 ## Installation
 
 1. Upload `shortsmith.zip` from the GitHub release under **Plugins > Add New > Upload Plugin** (or copy the `shortsmith` folder to `wp-content/plugins/`) and activate it. To update, upload the new zip and choose to replace the current version. Database migrations run automatically on activation.
-2. Open **Shortsmith > Pengaturan** (Settings) and fill in the YouTube channels (one per line: `UC...` ID, `@handle`, or channel URL), the YouTube API key, and the AI provider API key.
-3. Click **Tes YouTube** (Test YouTube) and **Tes koneksi AI** (Test AI connection) in their tabs. Tests use the values currently in the form, so you can try them before saving. The AI tab also has **Tes dengan video** (Test with video), which fetches the Supadata transcript for one video and generates an article from it without saving anything. **Ambil daftar model** (Fetch model list) next to the model field loads model IDs from the provider's `GET /models`; you can still type a model name manually.
-4. Fill in SMTP and the recipient email in the Notifikasi (Notifications) tab, then click **Kirim email tes** (Send test email).
-5. Open **Shortsmith > Video**, click **Dry-run sekarang** (Dry-run now), and review the output on 5-10 Shorts before enabling auto-publish (or set the publish mode to "draft" first).
-6. To process today without waiting for the weekly schedule, click **Proses sekarang** (Process now) on the Job card (progress and logs show live). **Ambil data YouTube** (Fetch YouTube data) only refreshes the video list from every channel, directly and without cron, Supadata credits, or AI tokens. If WP-Cron does not pick up the job, use **Jalankan langsung di halaman ini** (Run directly on this page).
+2. Open **Shortsmith > Settings** and fill in the YouTube channels (one per line: `UC...` ID, `@handle`, or channel URL), the YouTube API key, and the AI provider API key.
+3. Click **Test YouTube** and **Test AI connection** in their tabs. Tests use the values currently in the form, so you can try them before saving. The AI tab also has **Test with a video**, which fetches the Supadata transcript for one video and generates an article from it without saving anything. **Fetch model list** next to the model field loads model IDs from the provider's `GET /models`; you can still type a model name manually.
+4. Fill in SMTP and the recipient email in the Notifications tab, then click **Send test email**.
+5. Open **Shortsmith > Videos**, click **Dry-run now**, and review the output on 5-10 Shorts before enabling auto-publish (or set the publish mode to "draft" first).
+6. To process today without waiting for the weekly schedule, click **Process now** on the Job card (progress and logs show live). **Fetch YouTube data** only refreshes the video list from every channel, directly and without cron, Supadata credits, or AI tokens. If WP-Cron does not pick up the job, use **Run directly on this page**.
 
 The changelog is available at **Shortsmith > Changelog** or in `CHANGELOG.md`.
 
@@ -35,16 +35,16 @@ Set the **heartbeat URL** to an external monitor (e.g. an UptimeRobot heartbeat)
 
 ## Transcripts (Supadata) and no-AI mode
 
-- Fill in the **Supadata API key** in the Transkrip (Transcript) tab. Transcripts are fetched via `GET /v1/transcript`, **stored in the database** once per video, then used by the AI or published directly.
+- Fill in the **Supadata API key** in the Transcript tab. Transcripts are fetched via `GET /v1/transcript`, **stored in the database** once per video, then used by the AI or published directly.
 - `auto` mode uses YouTube captions and falls back to Supadata AI transcription when none exist; `native` uses captions only (1 credit); `generate` always uses AI (2 credits per minute).
-- **Aktifkan AI** (Enable AI, AI tab): when disabled, the transcript becomes a single article in the video's language, with no FAQ and no translation.
-- On the **Video** page, each video can be processed directly: "Buat artikel (AI)" (Create article, AI), "Buat artikel tanpa AI" (Create article without AI), or "Dry-run".
+- **Enable AI** (AI tab): when disabled, the transcript becomes a single article in the video's language, with no FAQ and no translation.
+- On the **Videos** page, each video can be processed directly: "Create article (AI)", "Create article without AI", or "Dry-run".
 - **Minimum length standard** (default 600 words, never below 300 for SEO): the AI is asked to reach it, with one automatic rewrite if it falls short. Output that is still too short is saved as a draft.
 
 ## Multiple languages and filling in missing ones
 
-- **Pengaturan > Jadwal dan penerbitan > Bahasa artikel** (Settings > Schedule and publishing > Article languages): comma-separated ISO codes (default `id,en`, max 6). A normal run creates all target languages.
-- Videos that have only some languages (e.g. Indonesian only) get a dashed badge in the Artikel (Article) column. Click **Buat bahasa yang belum ada (EN)** (Create missing languages) on the video row, or **Lengkapi bahasa yang belum ada** (Complete missing languages) on the Job card for all videos.
+- **Settings > Schedule and publishing > Article languages**: comma-separated ISO codes (default `id,en`, max 6). A normal run creates all target languages.
+- Videos that have only some languages (e.g. Indonesian only) get a dashed badge in the Articles column. Click **Create missing languages (EN)** on the video row, or **Complete missing languages** on the Job card for all videos.
 - Extra languages are created from the already published article (adaptation, not word-for-word translation), follow the source article's status, and are linked as Polylang translations. If they fail the quality gate, they are saved as drafts. The status of already published videos does not change.
 - Every language in use must exist in Polylang. A language that cannot be found stops processing before any post is created.
 
@@ -52,7 +52,7 @@ Set the **heartbeat URL** to an external monitor (e.g. an UptimeRobot heartbeat)
 
 - Language codes in the settings (default `id` and `en`) are matched to Polylang languages by slug or locale. If the language does not exist in Polylang yet, the video is marked `failed` and an email is sent **before** any post is created.
 - Each post's language is verified after being set, then categories, tags, and the thumbnail are created per language, and the articles are linked as translations.
-- **Pengaturan > Jadwal dan penerbitan > Uji Polylang** (Test Polylang): "Periksa Polylang" (Check Polylang) shows detected languages and the state of the latest articles. "Perbaiki bahasa artikel yang sudah terbit" (Fix language of published articles) resets the language and translation links of older articles. Per-video buttons are in the Video list.
+- **Settings > Schedule and publishing > Test Polylang**: "Check Polylang" shows detected languages and the state of the latest articles. "Fix language of existing articles" resets the language and translation links of older articles. Per-video buttons are in the video list.
 - No-AI mode produces only one article (the transcript's language), so there are no other language versions.
 
 ## Article structure
@@ -69,9 +69,9 @@ Emoji and hashtags are removed from every article title, in AI and no-AI mode.
 
 The quality gate checks length (languages without spaces such as zh, ja, th are converted to words), the heading hierarchy, focus keyword placement in the title and opening, that the title is not a near copy of the video title, FAQ count, meta description, and the article language (stopwords for id/en, script for ar/zh/ja/ko/th/ru/hi, an English check for other Latin-script languages). If anything fails, the AI revises its own draft once before the article is either published or saved as a draft.
 
-Each language is a separate AI call: the first language (the transcript's language, if it is a target) is written from the transcript, the others are adaptations of it. A long article in many languages can no longer be cut off, and a failed extra language does not stop the video: it is published with the languages that succeeded, and the rest can be completed with **Buat bahasa yang belum ada** (Create missing languages).
+Each language is a separate AI call: the first language (the transcript's language, if it is a target) is written from the transcript, the others are adaptations of it. A long article in many languages can no longer be cut off, and a failed extra language does not stop the video: it is published with the languages that succeeded, and the rest can be completed with **Create missing languages**.
 
-**Perbarui artikel lama ke prompt 3.1** (Update old articles, Job card) and **Perbarui ke prompt 3.1** (per video) rewrite the title, content, excerpt, FAQ, and SEO meta of existing AI articles in place. Slug, status, date, category, tags, and translation links stay unchanged, and a language is only replaced when its new version passes the quality gate.
+**Update old articles to prompt 3.1** (Job card) and **Update to prompt 3.1** (per video) rewrite the title, content, excerpt, FAQ, and SEO meta of existing AI articles in place. Slug, status, date, category, tags, and translation links stay unchanged, and a language is only replaced when its new version passes the quality gate.
 
 ## Flow
 
@@ -119,9 +119,9 @@ flowchart TD
 
 Any unexpected error marks the video `failed` and sends an email; it is retried on the next run (up to 3 attempts; HTTP 429 rate limits do not use up an attempt). A separate cleanup cron runs daily.
 
-**Job queue.** Heavy work (creating, completing, and refreshing articles, dry-runs, the weekly run) waits in the `shortsmith_jobs` table and runs one job at a time; the Job card lists waiting jobs and can cancel them. **Ambil data YouTube** runs directly, or waits when a job is running. Quick actions (marking Shorts, pulling to draft, transcripts, Polylang repair) always run immediately. A job whose process died blocks the queue for at most 10 minutes.
+**Job queue.** Heavy work (creating, completing, and refreshing articles, dry-runs, the weekly run) waits in the `shortsmith_jobs` table and runs one job at a time; the Job card lists waiting jobs and can cancel them. **Fetch YouTube data** runs directly, or waits when a job is running. Quick actions (marking Shorts, pulling to draft, transcripts, Polylang repair) always run immediately. A job whose process died blocks the queue for at most 10 minutes.
 
-**Video status follows the posts.** When an article is published, scheduled, set to draft, or trashed in WordPress (or goes live at its scheduled time), the video moves to the matching tab. One published language is enough for **Terbit** (Published).
+**Video status follows the posts.** When an article is published, scheduled, set to draft, or trashed in WordPress (or goes live at its scheduled time), the video moves to the matching tab. One published language is enough for **Published**.
 
 Long queues are split: after 120 seconds of work in one web request, the remaining videos continue in a new background request (WP-CLI processes everything at once). An optional **monthly AI token budget** (AI tab) stops AI processing for the rest of the month; the Job card shows this month's token usage.
 

@@ -12,7 +12,7 @@ Every change must be reusable, maintainable, readable, and no more complex than 
 - **Keep it simple.** No new abstractions, interfaces, or dependencies until they are needed. Short functions, early returns, clear names.
 - **Readable.** Descriptive names for variables and functions. Comments explain *why*, not *what*. Follow the style of the surrounding file (WordPress Coding Standards, `Shortsmith` namespace, `class-*.php` files).
 - **Guard trust boundaries.** Sanitize `$_POST`/`$_GET` input, route AJAX through `Ajax::guard()` (capability + nonce), escape output (`esc_html`, `esc_attr`, `esc_url`), and run SQL through `$wpdb->prepare`.
-- **Technical content is in English.** Code comments, docblocks, file headers, identifiers (variables, functions, internal status and step names), log event names, log context keys, test descriptions, commit messages, and developer docs are all written in English. Only text the site admin reads stays Indonesian: UI labels, admin notices, log and error messages, emails, and the AI prompt content.
+- **Everything is in English.** Code comments, identifiers, log events, test descriptions, commit messages, docs, `CHANGELOG.md`, and all text the site admin reads: UI labels, admin notices, log and error messages, and emails. Only two things stay in other languages: the AI prompt content (`Prompt`, Indonesian) and the fixed text inside published articles (`Languages::LABELS`, per article language).
 - **Database schema changes** go in a new file under `migrations/`, never as direct table edits. Always bump `SHORTSMITH_VERSION` with it: the migrator only runs when the version changes.
 - **After changing code:** run `php tests/run.php` and `graphify update .`.
 
@@ -32,4 +32,4 @@ The UI must be consistent across every admin page.
 - **Class prefix `ss-`** with BEM naming (`.ss-block__elem--mod`). Scope every style to `.ss-wrap` so nothing leaks into WP admin.
 - **Accessibility:** text contrast at least WCAG AA (4.5:1). Focus is visible through `:focus-visible` (never `outline: none` without a replacement). Every control works with a keyboard. Touch targets are at least 44px on mobile. No horizontal overflow.
 - **Data has three visible states:** empty, loading, and error.
-- **UI language:** labels in Indonesian, with technical terms in English in parentheses where needed. No dead buttons or links that go nowhere.
+- **UI language:** English, short and plain. No dead buttons or links that go nowhere.

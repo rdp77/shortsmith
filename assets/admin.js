@@ -13,7 +13,7 @@
 		}
 		fd.append('nonce', cfg.nonce);
 		return fetch(cfg.ajax, { method: 'POST', credentials: 'same-origin', body: fd }).then(function (r) {
-			return r.json().catch(function () { throw new Error('Respons server bukan JSON (HTTP ' + r.status + '). Kemungkinan timeout atau error PHP.'); });
+			return r.json().catch(function () { throw new Error('The server response is not JSON (HTTP ' + r.status + '). This is probably a timeout or a PHP error.'); });
 		});
 	}
 
@@ -73,21 +73,21 @@
 		if (!eye) { return; }
 		var input = eye.parentNode.querySelector('input');
 
-		function reveal() { input.type = 'text'; eye.textContent = 'Sembunyi'; eye.disabled = false; }
+		function reveal() { input.type = 'text'; eye.textContent = 'Hide'; eye.disabled = false; }
 
 		if (input.type === 'text') {
 			input.type = 'password';
-			eye.textContent = 'Lihat';
+			eye.textContent = 'Show';
 			return;
 		}
 		// Stored values are never printed in the HTML; fetch from the server on demand.
 		if (input.value === '' && eye.dataset.stored === '1') {
 			eye.disabled = true;
-			eye.textContent = 'Memuat...';
+			eye.textContent = 'Loading...';
 			post({ action: 'shortsmith_reveal_secret', key: eye.dataset.key }).then(function (res) {
 				if (res && res.success) { input.value = res.data.value; }
 				reveal();
-			}).catch(function () { eye.disabled = false; eye.textContent = 'Lihat'; alert('Gagal mengambil nilai tersimpan.'); });
+			}).catch(function () { eye.disabled = false; eye.textContent = 'Show'; alert('Could not load the saved value.'); });
 			return;
 		}
 		reveal();
@@ -99,13 +99,13 @@
 		out.textContent = '';
 		if (!res || !res.success) {
 			out.className = 'ss-result is-fail';
-			out.textContent = (res && res.data && res.data.message) || 'Permintaan ditolak.';
+			out.textContent = (res && res.data && res.data.message) || 'Request refused.';
 			return;
 		}
 		var d = res.data;
 		out.className = 'ss-result ' + (d.ok ? 'is-ok' : 'is-fail');
 		var t = document.createElement('strong');
-		t.textContent = (d.ok ? 'OK: ' : 'Gagal: ') + d.title;
+		t.textContent = (d.ok ? 'OK: ' : 'Failed: ') + d.title;
 		out.appendChild(t);
 		var ul = document.createElement('ul');
 		(d.lines || []).forEach(function (l) {
@@ -137,7 +137,7 @@
 		btn.disabled = true;
 		out.hidden = false;
 		out.className = 'ss-result is-loading';
-		out.textContent = 'Menguji... (tes video bisa memakan waktu 30-90 detik)';
+		out.textContent = 'Testing... (a video test can take 30-90 seconds)';
 
 		post(data).then(function (res) { renderResult(out, res); })
 			.catch(function (err) { out.className = 'ss-result is-fail'; out.textContent = err.message; })
@@ -157,17 +157,17 @@
 		data.append('action', 'shortsmith_list_models');
 
 		btn.disabled = true;
-		note.textContent = 'Mengambil daftar model...';
+		note.textContent = 'Fetching the model list...';
 		post(data).then(function (res) {
-			if (!res || !res.success) { throw new Error((res && res.data && res.data.message) || 'Permintaan ditolak.'); }
+			if (!res || !res.success) { throw new Error((res && res.data && res.data.message) || 'Request refused.'); }
 			list.textContent = '';
 			res.data.models.forEach(function (m) {
 				var o = document.createElement('option');
 				o.value = m;
 				list.appendChild(o);
 			});
-			note.textContent = res.data.models.length + ' model ditemukan. Klik kolom model untuk memilih, atau ketik manual.';
-		}).catch(function (err) { note.textContent = 'Gagal: ' + err.message; })
+			note.textContent = res.data.models.length + ' models found. Click the model field to choose one, or type a name.';
+		}).catch(function (err) { note.textContent = 'Failed: ' + err.message; })
 			.then(function () { btn.disabled = false; });
 	});
 
@@ -216,12 +216,12 @@
 			var b = document.createElement('button');
 			b.type = 'button';
 			b.className = 'button button-small';
-			b.textContent = 'Batalkan';
-			b.setAttribute('aria-label', 'Batalkan: ' + j.label);
+			b.textContent = 'Cancel';
+			b.setAttribute('aria-label', 'Cancel: ' + j.label);
 			b.addEventListener('click', function () {
 				b.disabled = true;
 				post({ action: 'shortsmith_cancel_job', job: j.id }).then(function (res) {
-					toast(res && res.data && res.data.message || 'Permintaan ditolak.');
+					toast(res && res.data && res.data.message || 'Request refused.');
 					loop();
 				}).catch(function (err) { toast(err.message); b.disabled = false; });
 			});
@@ -234,7 +234,7 @@
 		renderQueue(d.jobs || []);
 		var active = d.running || d.queued > 0;
 		el.state.className = 'ss-badge ss-badge--' + (d.running ? 'info' : (d.queued ? 'warn' : 'success'));
-		el.state.textContent = d.running ? (d.dry ? 'Dry-run berjalan' : 'Berjalan') : (d.queued ? 'Menunggu cron' : 'Idle');
+		el.state.textContent = d.running ? (d.dry ? 'Dry-run in progress' : 'Running') : (d.queued ? 'Waiting for cron' : 'Idle');
 
 		var pct = d.total > 0 ? Math.round(d.processed / d.total * 100) : (d.running ? 5 : 0);
 		el.wrap.hidden = !d.running;
@@ -244,10 +244,10 @@
 
 		var msg = d.message || '';
 		if (d.running && d.total > 0) { msg += ' [' + d.processed + '/' + d.total + ']'; }
-		if (!active && d.finished) { msg = (d.ok ? 'Run terakhir selesai' : 'Run terakhir selesai dengan error') + statsText(d.stats) + '.'; }
-		if (d.queued && !d.running) { msg = 'Menunggu cron mengambil job...'; }
+		if (!active && d.finished) { msg = (d.ok ? 'Last run finished' : 'Last run finished with errors') + statsText(d.stats) + '.'; }
+		if (d.queued && !d.running) { msg = 'Waiting for cron to pick up the job...'; }
 		if (d.queued > 20 && !d.running) {
-			msg = 'Job belum diambil WP-Cron setelah ' + d.queued + ' detik. Cron mungkin tidak aktif atau loopback diblokir. Gunakan tombol "Jalankan langsung".';
+			msg = 'WP-Cron has not picked up the job after ' + d.queued + ' seconds. Cron may be disabled or loopback requests may be blocked. Use the "Run directly on this page" button.';
 			el.sync.hidden = false;
 		} else if (!d.queued) {
 			el.sync.hidden = true;
@@ -264,7 +264,7 @@
 			var t = document.createElement('time');
 			t.textContent = localTime(l.created_at);
 			var tones = { info: 'neutral', warning: 'warn', error: 'danger' };
-			var names = { info: 'Info', warning: 'Peringatan', error: 'Error' };
+			var names = { info: 'Info', warning: 'Warning', error: 'Error' };
 			var b = document.createElement('span');
 			b.className = 'ss-badge ss-badge--' + (tones[l.level] || 'neutral');
 			b.textContent = names[l.level] || l.level;
@@ -279,14 +279,14 @@
 
 	function poll() {
 		return post({ action: 'shortsmith_progress' }).then(function (res) {
-			if (!res || !res.success) { throw new Error('Status job tidak bisa dibaca. Muat ulang halaman.'); }
+			if (!res || !res.success) { throw new Error('The job status could not be read. Reload the page.'); }
 			var finished = wasRunning && !res.data.running;
 			wasRunning = res.data.running;
 			if (list && (finished || res.data.rev !== list.dataset.rev)) { refreshList(finished); }
 			return render(res.data);
 		}).catch(function (err) {
 			el.state.className = 'ss-badge ss-badge--danger';
-			el.state.textContent = 'Status tidak tersedia';
+			el.state.textContent = 'Status not available';
 			el.msg.textContent = err.message;
 			return false;
 		});
@@ -367,7 +367,7 @@
 			var a = $('[data-ss=' + k + ']', job), b = $('[data-ss=' + k + ']', doc);
 			if (a && b) { a.textContent = b.textContent; a.hidden = b.hidden; }
 		});
-		live.textContent = 'Live, diperbarui ' + new Date().toLocaleTimeString();
+		live.textContent = 'Live, updated ' + new Date().toLocaleTimeString();
 		var n = $('.ss-notice', doc);
 		return { notice: n ? n.textContent.trim() : '' };
 	}
@@ -379,7 +379,7 @@
 		}).then(function (html) {
 			if (id !== listReq) { return null; } // A newer request replaced this one.
 			var page = applyPage(html);
-			if (!page) { throw new Error('Daftar video tidak bisa dibaca. Muat ulang halaman.'); }
+			if (!page) { throw new Error('The video list could not be read. Reload the page.'); }
 			return page;
 		});
 	}
@@ -396,7 +396,7 @@
 		if (refreshing) { refreshAgain = refreshAgain || !!must; return; }
 		refreshing = true;
 		requestPage(location.href).catch(function () {
-			live.textContent = 'Gagal memperbarui daftar, dicoba lagi otomatis.';
+			live.textContent = 'Could not refresh the list, retrying automatically.';
 		}).then(function () {
 			var again = refreshAgain;
 			refreshing = refreshAgain = false;
@@ -443,7 +443,7 @@
 			var a = e.target.closest('.ss-filters a, .ss-pager a');
 			if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) { return; }
 			e.preventDefault();
-			if (userBusy || (isDirty(list) && !confirm('Transkrip yang belum disimpan akan hilang. Lanjutkan?'))) { return; }
+			if (userBusy || (isDirty(list) && !confirm('Unsaved transcript changes will be lost. Continue?'))) { return; }
 			var url = a.href;
 			var pager = !!a.closest('.ss-pager');
 			userRequest(url).then(function () {
@@ -470,7 +470,7 @@
 				if (page && page.notice) { toast(page.notice); }
 			}).catch(function (err) {
 				$$('textarea', f).forEach(function (t) { t.defaultValue = ''; });
-				toast('Aksi gagal: ' + err.message);
+				toast('Action failed: ' + err.message);
 			}).then(function () { btn.disabled = false; });
 		});
 
@@ -480,12 +480,12 @@
 	function start(req, btnsToLock) {
 		var buttons = btnsToLock || [];
 		buttons.forEach(function (x) { x.disabled = true; });
-		say('Mengirim permintaan...');
+		say('Sending the request...');
 		job.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
 		var data = { action: 'shortsmith_run_start', dry: req.dry, video_id: req.video_id, mode: req.mode, langs: req.langs || '' };
 		post(data).then(function (res) {
-			if (!res.success) { throw new Error((res.data && res.data.message) || 'Permintaan ditolak.'); }
+			if (!res.success) { throw new Error((res.data && res.data.message) || 'Request refused.'); }
 			toast(res.data.message); // The status line shows the running job, so the answer needs its own place.
 			if (res.data.started === false) { say(res.data.message); return; }
 			note = '';
@@ -506,12 +506,12 @@
 		var buttons = $$('button', job);
 		var total = {};
 		buttons.forEach(function (x) { x.disabled = true; });
-		say('Mengambil data YouTube...');
+		say('Fetching YouTube data...');
 
 		function step(since) {
 			loop();
 			return post({ action: 'shortsmith_fetch_videos', since: since }).then(function (res) {
-				if (!res || !res.success) { throw new Error((res && res.data && res.data.message) || 'Permintaan ditolak.'); }
+				if (!res || !res.success) { throw new Error((res && res.data && res.data.message) || 'Request refused.'); }
 				var d = res.data;
 				if (!d.stats) { return d; } // Another job is running, so this one waits in the queue.
 				Object.keys(d.stats).forEach(function (k) {
@@ -523,9 +523,9 @@
 
 		step('').then(function (d) {
 			if (!d.stats) { toast(d.message); return ''; }
-			var text = (total.new_shorts || 0) + ' Shorts baru, ' + (total.not_shorts || 0) + ' bukan Shorts, ' + (total.corrected || 0) + ' video lama dikoreksi.';
-			if (total.failed_channels) { text += ' ' + total.failed_channels + ' channel gagal, lihat log.'; }
-			if (!d.ok) { text = 'Gagal mengambil data YouTube, lihat log di bawah. ' + text; }
+			var text = (total.new_shorts || 0) + ' new Shorts, ' + (total.not_shorts || 0) + ' not Shorts, ' + (total.corrected || 0) + ' older videos corrected.';
+			if (total.failed_channels) { text += ' ' + total.failed_channels + ' channels failed, see the log.'; }
+			if (!d.ok) { text = 'Could not fetch YouTube data, see the log below. ' + text; }
 			return text;
 		}).catch(function (err) { toast(err.message); return err.message; }).then(function (text) {
 			buttons.forEach(function (x) { x.disabled = false; });
@@ -555,9 +555,9 @@
 		if (!b) { return; }
 		var old = b.textContent;
 		b.disabled = true;
-		b.textContent = 'Mengambil...';
+		b.textContent = 'Fetching...';
 		post({ action: 'shortsmith_fetch_transcript', video_id: b.dataset.video }).then(function (res) {
-			if (res && res.success && res.data.ok) { toast('Transkrip disimpan.'); refreshList(true); } else { alert((res && res.data && res.data.lines ? res.data.lines.join('\n') : 'Gagal mengambil transkrip.')); }
+			if (res && res.success && res.data.ok) { toast('Transcript saved.'); refreshList(true); } else { alert((res && res.data && res.data.lines ? res.data.lines.join('\n') : 'Could not fetch the transcript.')); }
 			b.disabled = false; b.textContent = old;
 		}).catch(function (err) { alert(err.message); b.disabled = false; b.textContent = old; });
 	});
@@ -568,10 +568,10 @@
 		if (!b) { return; }
 		var old = b.textContent;
 		b.disabled = true;
-		b.textContent = 'Memperbaiki...';
+		b.textContent = 'Fixing...';
 		post({ action: 'shortsmith_repair_polylang', video_id: b.dataset.video }).then(function (res) {
 			var d = res && res.data;
-			alert(d && d.lines ? d.title + '\n\n' + d.lines.join('\n') : 'Permintaan gagal.');
+			alert(d && d.lines ? d.title + '\n\n' + d.lines.join('\n') : 'Request failed.');
 			refreshList(true);
 			b.disabled = false; b.textContent = old;
 		}).catch(function (err) { alert(err.message); b.disabled = false; b.textContent = old; });
@@ -580,10 +580,10 @@
 	el.sync.addEventListener('click', function () {
 		el.sync.disabled = true;
 		note = '';
-		el.msg.textContent = 'Menjalankan langsung... jangan tutup halaman ini.';
+		el.msg.textContent = 'Running directly... do not close this page.';
 		loop();
 		post({ action: 'shortsmith_run_sync' }).then(function () { loop(); })
-			.catch(function (err) { say(err.message + ' (run mungkin tetap berjalan di server; cek Log)'); })
+			.catch(function (err) { say(err.message + ' (the run may still be going on the server; check the Log)'); })
 			.then(function () { el.sync.disabled = false; });
 	});
 

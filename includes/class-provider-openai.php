@@ -44,7 +44,7 @@ class Provider_Openai implements Provider {
 		$res = $this->request(
 			[
 				'temperature' => 0,
-				'messages'    => [ [ 'role' => 'user', 'content' => 'Balas hanya dengan satu kata: OK' ] ],
+				'messages'    => [ [ 'role' => 'user', 'content' => 'Reply with one word only: OK' ] ],
 			],
 			60,
 			1

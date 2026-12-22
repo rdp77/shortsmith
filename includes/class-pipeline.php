@@ -561,7 +561,7 @@ class Pipeline {
 
 		foreach ( $langs as $lang ) {
 			Lock::touch();
-			Progress::merge( [ 'message' => 'AI is writing the version in ' . Languages::name( $lang ) . ': ' . ( $row['title'] ?: $row['video_id'] ) ] );
+			Progress::merge( [ 'message' => 'AI is writing in ' . Languages::name( $lang ) . ': ' . ( $row['title'] ?: $row['video_id'] ) ] );
 			try {
 				[ $parsed, $u, $model, $rw ] = $this->generate( $provider, $row, $transcript, $min, [ $lang ], $source );
 			} catch ( \Throwable $e ) {

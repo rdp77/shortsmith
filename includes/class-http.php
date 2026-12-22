@@ -40,7 +40,7 @@ class Http {
 					return $data;
 				}
 
-				$last = new \RuntimeException( self::mask( "HTTP {$code} dari {$host}: " . self::extract_error( $raw ), $mask ), $code );
+				$last = new \RuntimeException( self::mask( "HTTP {$code} from {$host}: " . self::extract_error( $raw ), $mask ), $code );
 				if ( 429 !== $code && $code < 500 ) {
 					throw $last; // Other 4xx errors are permanent, do not retry.
 				}

@@ -18,7 +18,7 @@ class Ajax {
 
 	private static function guard(): void {
 		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_send_json_error( [ 'message' => 'Tidak diizinkan.' ], 403 );
+			wp_send_json_error( [ 'message' => 'Not allowed.' ], 403 );
 		}
 		check_ajax_referer( self::NONCE, 'nonce' );
 	}
@@ -55,17 +55,17 @@ class Ajax {
 			$elapsed = round( microtime( true ) - $t0, 1 );
 			self::result(
 				true,
-				'Koneksi AI berhasil',
+				'AI connection works',
 				[
 					"Provider: {$label}",
 					'Model: ' . $r['model'],
-					'Balasan: ' . mb_substr( $r['reply'], 0, 80 ),
-					"Latensi: {$elapsed} detik",
-					'Token: ' . $r['usage']['in'] . ' masuk / ' . $r['usage']['out'] . ' keluar',
+					'Reply: ' . mb_substr( $r['reply'], 0, 80 ),
+					"Latency: {$elapsed} seconds",
+					'Token: ' . $r['usage']['in'] . ' in / ' . $r['usage']['out'] . ' out',
 				]
 			);
 		} catch ( \Throwable $e ) {
-			self::result( false, 'Koneksi AI gagal', [ "Provider: {$label}", $e->getMessage() ] );
+			self::result( false, 'AI connection failed', [ "Provider: {$label}", $e->getMessage() ] );
 		}
 	}
 
@@ -89,7 +89,7 @@ class Ajax {
 			} else {
 				$last = self::latest_video();
 				if ( ! $last ) {
-					self::result( false, 'Tes video gagal', [ 'Tidak ada video di feed. Isi channel atau masukkan ID video secara manual.' ] );
+					self::result( false, 'Video test failed', [ 'There are no videos in the feed. Set a channel or enter a video ID.' ] );
 				}
 				$vid   = $last['video_id'];
 				$title = $last['title'];
@@ -120,18 +120,18 @@ class Ajax {
 		$gate  = [];
 		$lines = [
 			"Video: {$vid}",
-			"Transkrip: {$tr['words']} kata",
+			"Transcript: {$tr['words']} words",
 			'Model: ' . $res['model'],
-			"Latensi: {$elapsed} detik",
-			'Token: ' . $res['usage']['in'] . ' masuk / ' . $res['usage']['out'] . ' keluar',
+			"Latency: {$elapsed} seconds",
+			'Token: ' . $res['usage']['in'] . ' in / ' . $res['usage']['out'] . ' out',
 		];
 		foreach ( $parsed as $lang => $a ) {
 			$gate    = array_merge( $gate, Quality_Gate::check( $a, (string) $lang, $min, true, (string) $video['title'] ) );
-			$lines[] = strtoupper( (string) $lang ) . ': ' . $a['title'] . ' (' . Quality_Gate::word_count( Quality_Gate::plain( $a['content_html'] ), (string) $lang ) . ' kata, ' . count( $a['faq'] ) . ' FAQ, focus keyword: ' . ( $a['focus_keyword'] ?: '-' ) . ')';
+			$lines[] = strtoupper( (string) $lang ) . ': ' . $a['title'] . ' (' . Quality_Gate::word_count( Quality_Gate::plain( $a['content_html'] ), (string) $lang ) . ' words, ' . count( $a['faq'] ) . ' FAQ, focus keyword: ' . ( $a['focus_keyword'] ?: '-' ) . ')';
 		}
-		$lines[] = $gate ? 'Quality gate: GAGAL (' . implode( '; ', $gate ) . ')' : 'Quality gate: lolos';
+		$lines[] = $gate ? 'Quality gate: FAILED (' . implode( '; ', $gate ) . ')' : 'Quality gate: passed';
 
-		self::result( true, 'Tes video berhasil (tidak ada yang disimpan)', $lines, mb_substr( Quality_Gate::plain( reset( $parsed )['content_html'] ), 0, 1200 ) );
+		self::result( true, 'Video test succeeded (nothing was saved)', $lines, mb_substr( Quality_Gate::plain( reset( $parsed )['content_html'] ), 0, 1200 ) );
 	}
 
 	/** Model list from GET {base}/models using the form values (not yet saved). */
@@ -152,7 +152,7 @@ class Ajax {
 		$channels = Youtube::channels();
 		$key      = (string) Settings::get( 'youtube_api_key' );
 		if ( ! $channels || '' === $key ) {
-			self::result( false, 'Pengaturan belum lengkap', [ 'Isi channel dan YouTube API key dulu.' ] );
+			self::result( false, 'Settings are incomplete', [ 'Set the channel and the YouTube API key first.' ] );
 		}
 
 		$failed = 0;
@@ -162,19 +162,19 @@ class Ajax {
 				$feed    = Youtube::fetch_uploads( Youtube::resolve_channel( $channel, $key ), $key );
 				$recent  = array_slice( array_reverse( $feed ), 0, 3 );
 				$details = Youtube::fetch_details( array_column( $recent, 'video_id' ), $key );
-				$lines[] = "{$channel}: " . count( $feed ) . ' video terbaru terbaca';
+				$lines[] = "{$channel}: " . count( $feed ) . ' recent videos read';
 				foreach ( $recent as $v ) {
 					$d       = $details[ $v['video_id'] ] ?? null;
 					$lines[] = $d
-						? sprintf( '%s | %d detik | %s | %s', $v['video_id'], $d['duration'], ( Youtube::probe_short( $v['video_id'], $d['duration'] ) ?? Youtube::looks_short( $d ) ) ? 'Shorts' : 'bukan Shorts', mb_substr( $d['title'], 0, 50 ) )
-						: $v['video_id'] . ' | detail tidak tersedia (private/dihapus)';
+						? sprintf( '%s | %d seconds | %s | %s', $v['video_id'], $d['duration'], ( Youtube::probe_short( $v['video_id'], $d['duration'] ) ?? Youtube::looks_short( $d ) ) ? 'Short' : 'not a Short', mb_substr( $d['title'], 0, 50 ) )
+						: $v['video_id'] . ' | details not available (private or deleted)';
 				}
 			} catch ( \Throwable $e ) {
 				++$failed;
-				$lines[] = "{$channel}: GAGAL. " . $e->getMessage();
+				$lines[] = "{$channel}: FAILED. " . $e->getMessage();
 			}
 		}
-		self::result( 0 === $failed, $failed ? "{$failed} dari " . count( $channels ) . ' channel gagal' : 'YouTube berjalan', $lines );
+		self::result( 0 === $failed, $failed ? "{$failed} of " . count( $channels ) . ' channels failed' : 'YouTube works', $lines );
 	}
 
 	public static function handle_test_mail(): void {
@@ -187,9 +187,9 @@ class Ajax {
 		$to  = Settings::recipient();
 
 		if ( $ok && ! $err ) {
-			self::result( true, 'Email tes dikirim', [ "Tujuan: {$to}", 'Metode: ' . ( Settings::get( 'smtp_enabled' ) ? 'SMTP ' . Settings::get( 'smtp_host' ) : 'wp_mail bawaan' ), 'Cek inbox (dan folder spam).' ] );
+			self::result( true, 'Test email sent', [ "To: {$to}", 'Method: ' . ( Settings::get( 'smtp_enabled' ) ? 'SMTP ' . Settings::get( 'smtp_host' ) : 'default wp_mail' ), 'Check the inbox (and the spam folder).' ] );
 		}
-		self::result( false, 'Email tes gagal', [ "Tujuan: {$to}", $err ? (string) $err : 'wp_mail mengembalikan false.' ] );
+		self::result( false, 'Test email failed', [ "To: {$to}", $err ? (string) $err : 'wp_mail returned false.' ] );
 	}
 
 	public static function handle_test_supadata(): void {
@@ -200,7 +200,7 @@ class Ajax {
 
 		$key = (string) Settings::get( 'supadata_api_key' );
 		if ( '' === $key ) {
-			self::result( false, 'Pengaturan belum lengkap', [ 'Isi Supadata API key dulu.' ] );
+			self::result( false, 'Settings are incomplete', [ 'Set the Supadata API key first.' ] );
 		}
 
 		$vid = preg_replace( '/[^A-Za-z0-9_-]/', '', sanitize_text_field( wp_unslash( $_POST['video_id'] ?? '' ) ) ); // phpcs:ignore WordPress.Security.NonceVerification
@@ -219,7 +219,7 @@ class Ajax {
 			}
 		}
 		if ( '' === $vid ) {
-			self::result( false, 'Tes Supadata gagal', [ 'Masukkan ID video, atau isi channel agar video terbaru bisa dipakai.' ] );
+			self::result( false, 'Supadata test failed', [ 'Enter a video ID, or set a channel so the latest video can be used.' ] );
 		}
 
 		try {
@@ -238,19 +238,19 @@ class Ajax {
 
 			self::result(
 				true,
-				'Supadata berjalan',
+				'Supadata works',
 				[
 					"Video: {$vid}",
 					'Mode: ' . Settings::get( 'supadata_mode' ),
-					'Bahasa transkrip: ' . ( $r['lang'] ?: '-' ),
-					'Panjang: ' . $r['words'] . ' kata',
-					"Latensi: {$elapsed} detik",
-					$saved ? 'Transkrip disimpan ke video ini.' : 'Tidak disimpan (video belum ada di daftar atau sudah punya transkrip).',
+					'Transcript language: ' . ( $r['lang'] ?: '-' ),
+					'Length: ' . $r['words'] . ' words',
+					"Latency: {$elapsed} seconds",
+					$saved ? 'The transcript was saved to this video.' : 'Not saved (the video is not in the list yet or already has a transcript).',
 				],
 				mb_substr( $r['text'], 0, 800 )
 			);
 		} catch ( \Throwable $e ) {
-			self::result( false, 'Supadata gagal', [ "Video: {$vid}", $e->getMessage() ] );
+			self::result( false, 'Supadata failed', [ "Video: {$vid}", $e->getMessage() ] );
 		}
 	}
 
@@ -263,25 +263,25 @@ class Ajax {
 		$vid = preg_replace( '/[^A-Za-z0-9_-]/', '', sanitize_text_field( wp_unslash( $_POST['video_id'] ?? '' ) ) ); // phpcs:ignore WordPress.Security.NonceVerification
 		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', $vid ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
 		if ( ! $row ) {
-			self::result( false, 'Video tidak ditemukan', [ $vid ] );
+			self::result( false, 'Video not found', [ $vid ] );
 		}
 		try {
 			$r = Transcripts::ensure( $row, true );
 			if ( '' === $r['text'] ) {
-				self::result( false, 'Supadata belum dikonfigurasi', [ 'Isi Supadata API key di tab Transkrip.' ] );
+				self::result( false, 'Supadata is not configured', [ 'Set the Supadata API key in the Transcript tab.' ] );
 			}
-			self::result( true, 'Transkrip disimpan', [ Quality_Gate::word_count( $r['text'] ) . ' kata, bahasa ' . ( $r['lang'] ?: '-' ) ] );
+			self::result( true, 'Transcript saved', [ Quality_Gate::word_count( $r['text'] ) . ' words, language ' . ( $r['lang'] ?: '-' ) ] );
 		} catch ( \Throwable $e ) {
-			self::result( false, 'Transkrip gagal', [ $e->getMessage() ] );
+			self::result( false, 'Transcript failed', [ $e->getMessage() ] );
 		}
 	}
 
-	/** Returns the stored secret value (admins only) so the "Lihat" button can show it. */
+	/** Returns the stored secret value (admins only) so the "Show" button can show it. */
 	public static function handle_reveal_secret(): void {
 		self::guard();
 		$key = sanitize_key( wp_unslash( $_POST['key'] ?? '' ) ); // phpcs:ignore WordPress.Security.NonceVerification
 		if ( ! in_array( $key, Settings::secret_keys(), true ) ) {
-			wp_send_json_error( [ 'message' => 'Key tidak dikenal.' ], 400 );
+			wp_send_json_error( [ 'message' => 'Unknown key.' ], 400 );
 		}
 		wp_send_json_success( [ 'value' => (string) Settings::get( $key, '' ) ] );
 	}
@@ -293,20 +293,20 @@ class Ajax {
 		self::apply_form();
 
 		if ( ! Polylang_Bridge::active() ) {
-			self::result( true, 'Polylang tidak terdeteksi', [ 'Tanpa Polylang, kedua artikel dibuat sebagai post biasa dan dihubungkan lewat hreflang manual.' ] );
+			self::result( true, 'Polylang not detected', [ 'Without Polylang, the articles are created as regular posts and linked through manual hreflang tags.' ] );
 		}
 
 		$langs = Polylang_Bridge::languages();
-		$lines = [ 'Bahasa di Polylang: ' . ( $langs ? implode( ', ', array_map( fn( $l ) => $l['slug'] . ' (' . ( $l['locale'] ?: '?' ) . ')', $langs ) ) : 'tidak ada' ) ];
+		$lines = [ 'Languages in Polylang: ' . ( $langs ? implode( ', ', array_map( fn( $l ) => $l['slug'] . ' (' . ( $l['locale'] ?: '?' ) . ')', $langs ) ) : 'none' ) ];
 		$ok    = true;
 
 		foreach ( Languages::targets() as $iso ) {
 			$code    = Languages::configured_code( $iso );
 			$slug    = Polylang_Bridge::resolve_in( $langs, $code, $iso );
 			$ok      = $ok && null !== $slug;
-			$lines[] = "Artikel {$iso}: kode '{$code}' => " . ( $slug ? "bahasa Polylang '{$slug}'" : 'TIDAK DITEMUKAN (tambahkan bahasanya di Polylang atau ubah pengaturan)' );
+			$lines[] = "Articles in {$iso}: code '{$code}' => " . ( $slug ? "Polylang language '{$slug}'" : 'NOT FOUND (add the language in Polylang or change the settings)' );
 		}
-		$lines[] = 'Terjemahan media: ' . ( Polylang_Bridge::media_translated() ? 'aktif (thumbnail diunduh per bahasa)' : 'nonaktif (satu thumbnail dipakai bersama)' );
+		$lines[] = 'Media translation: ' . ( Polylang_Bridge::media_translated() ? 'on (the thumbnail is downloaded per language)' : 'off (one shared thumbnail)' );
 
 		$rows = (array) $wpdb->get_results( 'SELECT * FROM ' . Db::table( 'videos' ) . ' WHERE posts_json IS NOT NULL OR post_id_id > 0 ORDER BY id DESC LIMIT 20', ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
 		$shown = 0;
@@ -319,18 +319,18 @@ class Ajax {
 			$detail  = [];
 			$good    = true;
 			foreach ( $posts as $lang => $pid ) {
-				$pl       = function_exists( 'pll_get_post_language' ) ? ( pll_get_post_language( (int) $pid, 'slug' ) ?: 'KOSONG' ) : '?';
+				$pl       = function_exists( 'pll_get_post_language' ) ? ( pll_get_post_language( (int) $pid, 'slug' ) ?: 'NONE' ) : '?';
 				$detail[] = "#{$pid}={$pl}";
-				$good     = $good && 'KOSONG' !== $pl;
+				$good     = $good && 'NONE' !== $pl;
 			}
 			$first  = (int) reset( $posts );
 			$tr     = function_exists( 'pll_get_post_translations' ) ? array_map( 'intval', (array) pll_get_post_translations( $first ) ) : [];
 			$linked = ! array_diff( array_map( 'intval', $posts ), $tr );
 			$ok     = $ok && $good && $linked;
-			$lines[] = "Video {$r['video_id']}: " . implode( ', ', $detail ) . ', terhubung: ' . ( $linked ? 'ya' : 'TIDAK' ) . ( ( $good && $linked ) ? '' : ' <= bermasalah, gunakan "Perbaiki bahasa artikel"' );
+			$lines[] = "Video {$r['video_id']}: " . implode( ', ', $detail ) . ', linked: ' . ( $linked ? 'yes' : 'NO' ) . ( ( $good && $linked ) ? '' : ' <= has a problem, use "Fix language of existing articles"' );
 		}
 
-		self::result( $ok, $ok ? 'Polylang siap' : 'Polylang bermasalah', $lines );
+		self::result( $ok, $ok ? 'Polylang is ready' : 'Polylang has problems', $lines );
 	}
 
 	/** Repairs language and translation links for one video, or for every video with ID + EN articles. */
@@ -340,7 +340,7 @@ class Ajax {
 		self::apply_form();
 
 		if ( ! Polylang_Bridge::active() ) {
-			self::result( false, 'Polylang tidak terdeteksi', [ 'Tidak ada yang perlu diperbaiki.' ] );
+			self::result( false, 'Polylang not detected', [ 'There is nothing to fix.' ] );
 		}
 
 		$vid  = preg_replace( '/[^A-Za-z0-9_-]/', '', sanitize_text_field( wp_unslash( $_POST['video_id'] ?? '' ) ) ); // phpcs:ignore WordPress.Security.NonceVerification
@@ -351,7 +351,7 @@ class Ajax {
 
 		$rows = array_values( array_filter( (array) $rows, fn( $r ) => count( Languages::posts_map( $r ) ) >= 1 ) );
 		if ( ! $rows ) {
-			self::result( false, 'Tidak ada video yang punya artikel', [] );
+			self::result( false, 'No video has an article', [] );
 		}
 
 		$lines = [];
@@ -361,7 +361,7 @@ class Ajax {
 				$lines[] = 'Video ' . $r['video_id'] . ':';
 				foreach ( Polylang_Bridge::repair( Languages::posts_map( $r ) ) as $l ) {
 					$lines[] = '  ' . $l;
-					$ok      = $ok && false === strpos( $l, 'GAGAL' );
+					$ok      = $ok && false === strpos( $l, 'FAILED' );
 				}
 			} catch ( \Throwable $e ) {
 				$ok      = false;
@@ -369,8 +369,8 @@ class Ajax {
 				break;
 			}
 		}
-		Logger::info( 'polylang_repair', 'Perbaikan bahasa artikel dijalankan (' . count( $rows ) . ' video).' );
-		self::result( $ok, $ok ? 'Bahasa artikel diperbaiki' : 'Perbaikan selesai dengan masalah', $lines );
+		Logger::info( 'polylang_repair', 'Article language fix ran (' . count( $rows ) . ' videos).' );
+		self::result( $ok, $ok ? 'Article languages fixed' : 'The fix finished with problems', $lines );
 	}
 
 	/* ---------- Job ---------- */
@@ -400,13 +400,13 @@ class Ajax {
 		global $wpdb;
 		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT status, posts_json, post_id_id, post_id_en FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', $vid ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
 		if ( ! $row ) {
-			return 'Video tidak ditemukan.';
+			return 'Video not found.';
 		}
 		if ( 'processing' === $row['status'] && Lock::held() ) {
-			return 'Video ini sedang diproses.';
+			return 'This video is being processed.';
 		}
 		if ( ! self::can_process( (string) $row['status'], Languages::posts_map( $row ) ) ) {
-			return 'Video ini sudah punya artikel; edit artikelnya langsung, tarik ke draft, atau lengkapi bahasa yang belum ada.';
+			return 'This video already has an article. Edit the article directly, move it to draft, or create its missing languages.';
 		}
 		return '';
 	}
@@ -419,14 +419,14 @@ class Ajax {
 		}
 		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', $vid ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
 		if ( ! $row ) {
-			return 'Video tidak ditemukan.';
+			return 'Video not found.';
 		}
 		$posts = Languages::posts_map( $row );
 		if ( ! $posts ) {
-			return 'Video ini belum punya artikel sumber. Buat artikelnya dulu.';
+			return 'This video has no source article yet. Create its article first.';
 		}
 		if ( ! Languages::missing( $langs ?: Languages::targets(), $posts ) ) {
-			return 'Semua bahasa target sudah ada untuk video ini.';
+			return 'This video already has every target language.';
 		}
 		return '';
 	}
@@ -435,14 +435,14 @@ class Ajax {
 	private static function check_refresh( string $vid ): string {
 		global $wpdb;
 		if ( '' === $vid ) {
-			return Pipeline::outdated_count() ? '' : 'Semua artikel AI sudah memakai prompt ' . Prompt::VERSION . '.';
+			return Pipeline::outdated_count() ? '' : 'Every AI article already uses prompt ' . Prompt::VERSION . '.';
 		}
 		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT status, model, posts_json, post_id_id, post_id_en FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', $vid ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
 		if ( ! $row || ! Languages::posts_map( $row ) ) {
-			return 'Video ini belum punya artikel.';
+			return 'This video has no article yet.';
 		}
 		if ( '' === (string) $row['model'] ) {
-			return 'Artikel ini dibuat tanpa AI, tidak ada yang diperbarui.';
+			return 'This article was created without AI, so there is nothing to update.';
 		}
 		return '';
 	}
@@ -476,13 +476,13 @@ class Ajax {
 			wp_send_json_error( [ 'message' => $e->getMessage() ] );
 		}
 		if ( ! $added ) {
-			wp_send_json_success( [ 'started' => false, 'message' => 'Job yang sama sudah ada di antrean.' ] );
+			wp_send_json_success( [ 'started' => false, 'message' => 'The same job is already in the queue.' ] );
 		}
 		if ( Lock::held() ) { // The running worker continues with it.
-			wp_send_json_success( [ 'started' => true, 'message' => 'Masuk antrean, posisi ' . Jobs::count() . '. Berjalan otomatis setelah job sebelumnya selesai.' ] );
+			wp_send_json_success( [ 'started' => true, 'message' => 'Added to the queue, position ' . Jobs::count() . '. It starts automatically when the previous job is done.' ] );
 		}
 		Scheduler::kick();
-		wp_send_json_success( [ 'started' => true, 'message' => 'Job dimulai.' ] );
+		wp_send_json_success( [ 'started' => true, 'message' => 'Job started.' ] );
 	}
 
 	/** Works through the queue in this request (fallback when WP-Cron does not pick it up). */
@@ -497,7 +497,7 @@ class Ajax {
 	public static function handle_cancel_job(): void {
 		self::guard();
 		$removed = Jobs::remove( absint( $_POST['job'] ?? 0 ) ); // phpcs:ignore WordPress.Security.NonceVerification
-		wp_send_json_success( [ 'message' => $removed ? 'Job dibatalkan.' : 'Job sudah mulai berjalan atau sudah dibatalkan.' ] );
+		wp_send_json_success( [ 'message' => $removed ? 'Job cancelled.' : 'The job has already started or was already cancelled.' ] );
 	}
 
 	/** Refreshes the video list in this request, without WP-Cron. The browser repeats the call until "done". Queued while a job runs. */

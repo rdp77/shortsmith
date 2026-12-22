@@ -8,22 +8,22 @@ class Admin {
 
 	/** Video status => [label, tone]. */
 	const STATUS = [
-		'pending'          => [ 'Menunggu', 'neutral' ],
-		'processing'       => [ 'Diproses', 'info' ],
-		'needs_transcript' => [ 'Butuh transkrip', 'warn' ],
-		'published'        => [ 'Terbit', 'success' ],
-		'scheduled'        => [ 'Terjadwal', 'info' ],
+		'pending'          => [ 'Waiting', 'neutral' ],
+		'processing'       => [ 'Processing', 'info' ],
+		'needs_transcript' => [ 'Needs transcript', 'warn' ],
+		'published'        => [ 'Published', 'success' ],
+		'scheduled'        => [ 'Scheduled', 'info' ],
 		'drafted'          => [ 'Draft', 'warn' ],
 		'dryrun'           => [ 'Dry-run', 'info' ],
-		'failed'           => [ 'Gagal', 'danger' ],
-		'duplicate'        => [ 'Duplikat', 'danger' ],
-		'skipped'          => [ 'Dilewati', 'neutral' ],
+		'failed'           => [ 'Failed', 'danger' ],
+		'duplicate'        => [ 'Duplicate', 'danger' ],
+		'skipped'          => [ 'Skipped', 'neutral' ],
 	];
 
 	/** Log level => [label, tone]. */
 	const LEVELS = [
 		'info'    => [ 'Info', 'neutral' ],
-		'warning' => [ 'Peringatan', 'warn' ],
+		'warning' => [ 'Warning', 'warn' ],
 		'error'   => [ 'Error', 'danger' ],
 	];
 
@@ -48,24 +48,24 @@ class Admin {
 		$lang  = Languages::name( $code );
 		$edit  = $post_id > 0 ? get_edit_post_link( $post_id ) : '';
 		if ( ! $edit ) {
-			return '<span class="ss-lang ss-lang--missing" title="' . esc_attr( $lang . ' belum dibuat' ) . '">' . esc_html( $label ) . '<small>belum</small></span>';
+			return '<span class="ss-lang ss-lang--missing" title="' . esc_attr( $lang . ' not created yet' ) . '">' . esc_html( $label ) . '<small>missing</small></span>';
 		}
 
 		$st   = (string) get_post_status( $post_id );
 		$tone = [ 'publish' => 'success', 'future' => 'info', 'draft' => 'warn', 'pending' => 'warn', 'private' => 'neutral' ][ $st ] ?? 'neutral';
-		$name = [ 'publish' => 'terbit', 'future' => 'terjadwal', 'draft' => 'draft' ][ $st ] ?? $st;
+		$name = [ 'publish' => 'published', 'future' => 'scheduled', 'draft' => 'draft' ][ $st ] ?? $st;
 		$html = '<span class="ss-lang ss-lang--' . esc_attr( $tone ) . '" title="' . esc_attr( "{$lang} - {$name}" ) . '">' . esc_html( $label ) . '<small>#' . (int) $post_id . '</small></span>';
 		$html .= self::article_link( $edit, 'Edit', $lang );
 		if ( 'trash' !== $st ) { // A trashed post has no page to open.
 			$live  = in_array( $st, [ 'publish', 'private' ], true );
-			$html .= self::article_link( (string) ( $live ? get_permalink( $post_id ) : get_preview_post_link( $post_id ) ), $live ? 'Lihat' : 'Pratinjau', $lang );
+			$html .= self::article_link( (string) ( $live ? get_permalink( $post_id ) : get_preview_post_link( $post_id ) ), $live ? 'View' : 'Preview', $lang );
 		}
 		return '<div class="ss-article">' . $html . '</div>';
 	}
 
 	/** Opens in a new tab, so the video list stays where it is. */
 	private static function article_link( string $url, string $label, string $lang ): string {
-		return '<a class="button button-small" href="' . esc_url( $url ) . '" target="_blank" rel="noopener" aria-label="' . esc_attr( "{$label} artikel {$lang} (tab baru)" ) . '">' . esc_html( $label ) . '</a>';
+		return '<a class="button button-small" href="' . esc_url( $url ) . '" target="_blank" rel="noopener" aria-label="' . esc_attr( "{$label} the {$lang} article (new tab)" ) . '">' . esc_html( $label ) . '</a>';
 	}
 
 	const AUTHOR_NAME = 'rdp77';
@@ -100,8 +100,8 @@ class Admin {
 
 	public static function menu(): void {
 		add_menu_page( 'Shortsmith', 'Shortsmith', 'manage_options', 'shortsmith', [ self::class, 'page_videos' ], 'dashicons-video-alt3', 58 );
-		add_submenu_page( 'shortsmith', 'Video', 'Video', 'manage_options', 'shortsmith', [ self::class, 'page_videos' ] );
-		add_submenu_page( 'shortsmith', 'Pengaturan', 'Pengaturan', 'manage_options', 'shortsmith-settings', [ self::class, 'page_settings' ] );
+		add_submenu_page( 'shortsmith', 'Videos', 'Videos', 'manage_options', 'shortsmith', [ self::class, 'page_videos' ] );
+		add_submenu_page( 'shortsmith', 'Settings', 'Settings', 'manage_options', 'shortsmith-settings', [ self::class, 'page_settings' ] );
 		add_submenu_page( 'shortsmith', 'Log', 'Log', 'manage_options', 'shortsmith-logs', [ self::class, 'page_logs' ] );
 		add_submenu_page( 'shortsmith', 'Changelog', 'Changelog', 'manage_options', 'shortsmith-changelog', [ self::class, 'page_changelog' ] );
 	}
@@ -110,7 +110,7 @@ class Admin {
 		if ( ! self::is_our_screen() ) {
 			return $text;
 		}
-		return 'Shortsmith v' . esc_html( SHORTSMITH_VERSION ) . ' dibuat oleh <a href="' . esc_url( self::AUTHOR_URL ) . '" target="_blank" rel="noopener">' . esc_html( self::AUTHOR_NAME ) . '</a> (' . esc_html( preg_replace( '#^https?://#', '', self::AUTHOR_URL ) ) . ') &middot; <a href="' . esc_url( admin_url( 'admin.php?page=shortsmith-changelog' ) ) . '">Changelog</a>';
+		return 'Shortsmith v' . esc_html( SHORTSMITH_VERSION ) . ' by <a href="' . esc_url( self::AUTHOR_URL ) . '" target="_blank" rel="noopener">' . esc_html( self::AUTHOR_NAME ) . '</a> (' . esc_html( preg_replace( '#^https?://#', '', self::AUTHOR_URL ) ) . ') &middot; <a href="' . esc_url( admin_url( 'admin.php?page=shortsmith-changelog' ) ) . '">Changelog</a>';
 	}
 
 	public static function row_meta( $links, $file ) {
@@ -121,7 +121,7 @@ class Admin {
 	}
 
 	public static function action_links( $links ) {
-		array_unshift( $links, '<a href="' . esc_url( admin_url( 'admin.php?page=shortsmith-settings' ) ) . '">Pengaturan</a>' );
+		array_unshift( $links, '<a href="' . esc_url( admin_url( 'admin.php?page=shortsmith-settings' ) ) . '">Settings</a>' );
 		return $links;
 	}
 
@@ -135,11 +135,11 @@ class Admin {
 
 		$mig = get_option( Migrator::OPTION_ERROR );
 		if ( $mig ) {
-			$msgs[] = [ 'error', 'Migrasi database gagal: ' . $mig ];
+			$msgs[] = [ 'error', 'Database migration failed: ' . $mig ];
 		}
 		$mail = get_transient( 'shortsmith_mail_failed' );
 		if ( $mail ) {
-			$msgs[] = [ 'error', 'Email notifikasi gagal terkirim: ' . $mail . '. Periksa pengaturan SMTP.' ];
+			$msgs[] = [ 'error', 'Notification email could not be sent: ' . $mail . '. Check the SMTP settings.' ];
 		}
 		if ( Settings::get( 'enabled' ) ) {
 			$born    = (int) get_option( 'shortsmith_activated_at', time() );
@@ -147,14 +147,14 @@ class Admin {
 			$success = (int) get_option( 'shortsmith_last_run', 0 ) ?: $born;
 			$limit   = 8 * DAY_IN_SECONDS;
 			if ( time() - $attempt > $limit ) {
-				$msgs[] = [ 'warning', 'Cron Shortsmith belum berjalan lebih dari 8 hari. Pastikan WP-Cron atau cron server aktif.' ];
+				$msgs[] = [ 'warning', 'The Shortsmith cron has not run for more than 8 days. Make sure WP-Cron or the server cron is active.' ];
 			} elseif ( time() - $success > $limit ) {
-				$msgs[] = [ 'warning', 'Cron Shortsmith berjalan, tapi belum ada run sukses lebih dari 8 hari. Cek log Shortsmith untuk error terakhir.' ];
+				$msgs[] = [ 'warning', 'The Shortsmith cron is running, but there has been no successful run for more than 8 days. Check the Shortsmith log for the latest error.' ];
 			}
 		}
 
 		if ( ( self::is_our_screen() || 'plugins' === ( get_current_screen()->id ?? '' ) ) && Copies::others() ) {
-			$msgs[] = [ 'warning', 'Ada salinan lain dari plugin ini di folder ' . implode( ', ', Copies::others() ) . '. Yang berjalan versi ' . SHORTSMITH_VERSION . '. Hapus salinan lain di menu Plugin; pengaturan dan daftar video tidak ikut terhapus.' ];
+			$msgs[] = [ 'warning', 'There are other copies of this plugin in the folder ' . implode( ', ', Copies::others() ) . '. The running version is ' . SHORTSMITH_VERSION . '. Delete the other copies in the Plugins menu; your settings and video list are kept.' ];
 		}
 
 		foreach ( $msgs as [ $type, $text ] ) {
@@ -170,7 +170,7 @@ class Admin {
 
 	private static function guard(): void {
 		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_die( 'Tidak diizinkan.', 403 );
+			wp_die( 'Not allowed.', 403 );
 		}
 		check_admin_referer( self::NONCE );
 	}
@@ -189,7 +189,7 @@ class Admin {
 		Settings::save( Settings::sanitize( $raw ) );
 		Scheduler::reschedule();
 		$tab = isset( $_POST['ss_tab'] ) ? sanitize_key( wp_unslash( $_POST['ss_tab'] ) ) : '';
-		self::back( 'shortsmith-settings', 'Pengaturan disimpan.', $tab ? '#' . $tab : '' );
+		self::back( 'shortsmith-settings', 'Settings saved.', $tab ? '#' . $tab : '' );
 	}
 
 	public static function handle_to_draft(): void {
@@ -200,9 +200,9 @@ class Admin {
 		if ( $row ) {
 			self::unpublish( Languages::posts_map( $row ) );
 			$wpdb->update( Db::table( 'videos' ), [ 'status' => 'drafted', 'updated_at' => Db::now() ], [ 'video_id' => $vid ] );
-			Logger::info( 'pulled_to_draft', 'Semua artikel video ditarik ke draft secara manual.', $vid );
+			Logger::info( 'pulled_to_draft', 'All articles of this video were moved to draft manually.', $vid );
 		}
-		self::back( 'shortsmith', 'Artikel ditarik ke draft.' );
+		self::back( 'shortsmith', 'Articles moved to draft.' );
 	}
 
 	/** Move live and scheduled articles back to draft. Trashed posts are left alone. */
@@ -225,27 +225,27 @@ class Admin {
 		$is_short = ! empty( $_POST['is_short'] );
 		$row      = $wpdb->get_row( $wpdb->prepare( 'SELECT status, posts_json, post_id_id, post_id_en FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', $vid ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
 		if ( ! $row || $is_short !== ( 'skipped' === $row['status'] ) ) {
-			self::back( 'shortsmith', 'Jenis video tidak diubah: video tidak ditemukan atau sudah ditandai.' );
+			self::back( 'shortsmith', 'The video type was not changed: the video was not found or is already marked.' );
 		}
 		if ( 'processing' === $row['status'] && Lock::held() ) {
-			self::back( 'shortsmith', 'Artikel video ini sedang ditulis. Tandai lagi setelah selesai.' );
+			self::back( 'shortsmith', 'The article of this video is being written. Mark it again when that is done.' );
 		}
 		$posts = Languages::posts_map( $row );
 		$data = $is_short
 			? [ 'is_short' => 1, 'status' => $posts ? 'drafted' : 'pending', 'attempts' => 0, 'error' => null ]
-			: [ 'is_short' => 0, 'status' => 'skipped', 'publish_at' => null, 'error' => 'Ditandai manual: bukan Shorts.' ];
+			: [ 'is_short' => 0, 'status' => 'skipped', 'publish_at' => null, 'error' => 'Marked manually: not a Short.' ];
 		// Matching the old status: a running job may have started on this video just now.
 		if ( ! $wpdb->update( Db::table( 'videos' ), $data + [ 'updated_at' => Db::now() ], [ 'video_id' => $vid, 'status' => $row['status'] ] ) ) {
-			self::back( 'shortsmith', 'Status video baru saja berubah. Coba lagi.' );
+			self::back( 'shortsmith', 'The video status just changed. Try again.' );
 		}
 		if ( ! $is_short ) {
 			Jobs::remove_video( $vid );
 			self::unpublish( $posts );
 		}
 		if ( $is_short ) {
-			$msg = 'Video ditandai sebagai Shorts' . ( $posts ? '. Artikelnya tetap draft.' : ' dan masuk antrean.' );
+			$msg = 'The video was marked as a Short' . ( $posts ? '. Its articles stay in draft.' : ' and is waiting to be processed.' );
 		} else {
-			$msg = 'Video ditandai bukan Shorts dan dipindah ke tab Dilewati.' . ( $posts ? ' Artikelnya ditarik ke draft.' : '' );
+			$msg = 'The video was marked as not a Short and moved to the Skipped tab.' . ( $posts ? ' Its articles were moved to draft.' : '' );
 		}
 		Logger::info( 'type_marked', $msg, $vid, [ 'post_ids' => $posts ] );
 		self::back( 'shortsmith', $msg );
@@ -261,7 +261,7 @@ class Admin {
 			[ 'transcript' => $txt, 'transcript_source' => 'manual', 'transcript_at' => Db::now(), 'updated_at' => Db::now() ],
 			[ 'video_id' => $vid ]
 		);
-		self::back( 'shortsmith', 'Transkrip disimpan. Klik "Buat artikel" untuk memprosesnya.' );
+		self::back( 'shortsmith', 'Transcript saved. Click "Create article" to process it.' );
 	}
 
 	/* ---------- Shared components ---------- */
@@ -269,7 +269,7 @@ class Admin {
 	private static function hero( string $title, string $subtitle ): void {
 		echo '<header class="ss-hero"><div class="ss-hero__text"><h1>' . esc_html( $title ) . '</h1><p>' . esc_html( $subtitle ) . '</p></div>';
 		echo '<div class="ss-hero__meta"><span class="ss-chip">v' . esc_html( SHORTSMITH_VERSION ) . '</span>';
-		echo '<a class="button" href="' . esc_url( admin_url( 'admin.php?page=shortsmith-changelog' ) ) . '">Lihat changelog</a></div></header><hr class="wp-header-end">';
+		echo '<a class="button" href="' . esc_url( admin_url( 'admin.php?page=shortsmith-changelog' ) ) . '">View changelog</a></div></header><hr class="wp-header-end">';
 	}
 
 	private static function form_open( string $action ): void {
@@ -289,28 +289,28 @@ class Admin {
 		<div class="ss-card ss-job" id="ss-job">
 			<div class="ss-card__head">
 				<h2>Job</h2>
-				<span class="ss-badge ss-badge--neutral" data-ss="state">Memuat status...</span>
+				<span class="ss-badge ss-badge--neutral" data-ss="state">Loading status...</span>
 			</div>
 			<div class="ss-job__meta">
-				<div><span>Run berikutnya</span><strong data-ss="next"><?php echo esc_html( $next ? wp_date( 'D, d M Y H:i', $next ) : '-' ); ?></strong></div>
-				<div><span>Run terakhir</span><strong data-ss="last"><?php echo esc_html( $last ? wp_date( 'D, d M Y H:i', $last ) : '-' ); ?></strong></div>
-				<div><span>Token AI bulan ini</span><strong data-ss="tokens"><?php echo esc_html( number_format_i18n( $usage['in'] + $usage['out'] ) . ( $budget ? ' / ' . number_format_i18n( $budget ) : '' ) . ( Usage::exceeded() ? ' (batas tercapai)' : '' ) ); ?></strong></div>
+				<div><span>Next run</span><strong data-ss="next"><?php echo esc_html( $next ? wp_date( 'D, d M Y H:i', $next ) : '-' ); ?></strong></div>
+				<div><span>Last run</span><strong data-ss="last"><?php echo esc_html( $last ? wp_date( 'D, d M Y H:i', $last ) : '-' ); ?></strong></div>
+				<div><span>AI tokens this month</span><strong data-ss="tokens"><?php echo esc_html( number_format_i18n( $usage['in'] + $usage['out'] ) . ( $budget ? ' / ' . number_format_i18n( $budget ) : '' ) . ( Usage::exceeded() ? ' (limit reached)' : '' ) ); ?></strong></div>
 			</div>
 			<div class="ss-actions">
-				<button type="button" class="button button-primary" data-ss-run="0">Proses sekarang</button>
-				<button type="button" class="button" data-ss-fetch>Ambil data YouTube</button>
-				<button type="button" class="button" data-ss-run="1">Dry-run sekarang</button>
-				<button type="button" class="button" data-ss-complete-all title="Buat artikel untuk bahasa target yang belum ada pada video yang sudah terbit">Lengkapi bahasa yang belum ada</button>
-				<button type="button" class="button" data-ss="outdated" data-ss-process data-video="" data-mode="refresh" title="Menulis ulang isi artikel AI lama dengan prompt terbaru. Slug, status, kategori, dan tag tidak berubah."<?php echo $outdated ? '' : ' hidden'; ?>>Perbarui artikel lama ke prompt <?php echo esc_html( Prompt::VERSION ); ?> (<?php echo (int) $outdated; ?>)</button>
-				<button type="button" class="button" data-ss-sync hidden>Jalankan langsung di halaman ini</button>
+				<button type="button" class="button button-primary" data-ss-run="0">Process now</button>
+				<button type="button" class="button" data-ss-fetch>Fetch YouTube data</button>
+				<button type="button" class="button" data-ss-run="1">Dry-run now</button>
+				<button type="button" class="button" data-ss-complete-all title="Create articles in the target languages that published videos do not have yet">Complete missing languages</button>
+				<button type="button" class="button" data-ss="outdated" data-ss-process data-video="" data-mode="refresh" title="Rewrites old AI articles with the latest prompt. Slug, status, categories, and tags stay the same."<?php echo $outdated ? '' : ' hidden'; ?>>Update old articles to prompt <?php echo esc_html( Prompt::VERSION ); ?> (<?php echo (int) $outdated; ?>)</button>
+				<button type="button" class="button" data-ss-sync hidden>Run directly on this page</button>
 			</div>
-			<p class="ss-help"><strong>Proses sekarang</strong>: cari video baru, ambil transkrip, tulis artikel<?php echo Settings::get( 'ai_enabled' ) ? ' dengan AI' : ' tanpa AI'; ?>, lalu <?php echo 'draft' === Settings::get( 'publish_mode' ) ? 'simpan sebagai draft' : 'terbitkan'; ?>. Maksimal <?php echo (int) Settings::get( 'max_videos_per_run' ); ?> video per klik.</p>
-			<p class="ss-help"><strong>Ambil data YouTube</strong>: hanya memperbarui daftar video dari semua channel (50 upload terbaru per channel) dan memeriksa ulang mana yang Shorts. Tidak membuat artikel, tidak memakai kredit Supadata atau token AI.</p>
-			<p class="ss-help"><strong>Dry-run sekarang</strong>: sama seperti Proses sekarang, tapi artikel tidak dibuat di WordPress. Kredit dan token tetap terpakai.</p>
-			<div class="ss-progress" role="progressbar" aria-label="Progres run" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden><div class="ss-progress__bar"></div></div>
+			<p class="ss-help"><strong>Process now</strong>: find new videos, fetch transcripts, write articles<?php echo Settings::get( 'ai_enabled' ) ? ' with AI' : ' without AI'; ?>, then <?php echo 'draft' === Settings::get( 'publish_mode' ) ? 'save them as drafts' : 'publish them'; ?>. At most <?php echo (int) Settings::get( 'max_videos_per_run' ); ?> videos per click.</p>
+			<p class="ss-help"><strong>Fetch YouTube data</strong>: only refreshes the video list from every channel (latest 50 uploads per channel) and rechecks which ones are Shorts. Creates no articles and uses no Supadata credits or AI tokens.</p>
+			<p class="ss-help"><strong>Dry-run now</strong>: same as Process now, but no articles are created in WordPress. Credits and tokens are still used.</p>
+			<div class="ss-progress" role="progressbar" aria-label="Run progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden><div class="ss-progress__bar"></div></div>
 			<p class="ss-job__msg" data-ss="msg" role="status" aria-live="polite"></p>
-			<div class="ss-queue" data-ss="queue" hidden><h3>Antrean (<span data-ss="queue-count">0</span>)</h3><ol data-ss="jobs"></ol></div>
-			<ul class="ss-loglist" data-ss="logs" aria-label="Log run terbaru"></ul>
+			<div class="ss-queue" data-ss="queue" hidden><h3>Queue (<span data-ss="queue-count">0</span>)</h3><ol data-ss="jobs"></ol></div>
+			<ul class="ss-loglist" data-ss="logs" aria-label="Latest run log"></ul>
 		</div>
 		<?php
 	}
@@ -328,19 +328,19 @@ class Admin {
 	];
 
 	const GROUP_LABELS = [
-		'all'       => 'Semua',
-		'waiting'   => 'Menunggu',
-		'published' => 'Terbit',
-		'scheduled' => 'Terjadwal',
+		'all'       => 'All',
+		'waiting'   => 'Waiting',
+		'published' => 'Published',
+		'scheduled' => 'Scheduled',
 		'draft'     => 'Draft',
-		'problem'   => 'Bermasalah',
-		'other'     => 'Dilewati',
+		'problem'   => 'Problems',
+		'other'     => 'Skipped',
 	];
 
 	/** Simple pager: previous, a window of page numbers, next. */
 	private static function pager( int $total, int $per, int $paged, array $args ): void {
 		$pages = (int) ceil( $total / $per );
-		echo '<div class="ss-pager"><span class="ss-help">' . (int) $total . ' data &middot; halaman ' . (int) $paged . ' dari ' . max( 1, $pages ) . '</span>';
+		echo '<div class="ss-pager"><span class="ss-help">' . (int) $total . ' items &middot; page ' . (int) $paged . ' of ' . max( 1, $pages ) . '</span>';
 		if ( $pages > 1 ) {
 			$link = static fn( $n ) => esc_url( add_query_arg( array_merge( $args, [ 'paged' => $n ] ), admin_url( 'admin.php' ) ) );
 			echo '<nav>';
@@ -407,15 +407,15 @@ class Admin {
 		$targets = Languages::targets();
 
 		echo '<div class="wrap ss-wrap">';
-		self::hero( 'Shortsmith', 'Menempa YouTube Shorts menjadi artikel Indonesia dan Inggris.' );
+		self::hero( 'Shortsmith', 'Turns YouTube Shorts into SEO articles in your languages.' );
 		self::job_card();
 
-		echo '<div class="ss-card"><div class="ss-card__head"><h2>Video</h2><span class="ss-help">Alur: transkrip &rarr; ' . ( Settings::get( 'ai_enabled' ) ? 'AI menulis artikel' : 'artikel langsung dari transkrip' ) . ' &rarr; quality gate &rarr; terbit &middot; Transkrip: ' . ( Settings::get( 'supadata_api_key' ) ? 'Supadata' : 'belum dikonfigurasi' ) . '</span><span class="ss-help ss-live" data-ss="live"></span></div>';
+		echo '<div class="ss-card"><div class="ss-card__head"><h2>Videos</h2><span class="ss-help">Flow: transcript &rarr; ' . ( Settings::get( 'ai_enabled' ) ? 'AI writes the article' : 'article straight from the transcript' ) . ' &rarr; quality gate &rarr; publish &middot; Transcripts: ' . ( Settings::get( 'supadata_api_key' ) ? 'Supadata' : 'not configured' ) . '</span><span class="ss-help ss-live" data-ss="live"></span></div>';
 
 		// admin.js replaces the changed parts of this element with a freshly rendered copy of the same page.
 		echo '<div id="ss-videos" tabindex="-1" data-rev="' . esc_attr( $rev ) . '">';
 
-		echo '<nav class="ss-filters" aria-label="Filter status video">';
+		echo '<nav class="ss-filters" aria-label="Filter by video status">';
 		foreach ( self::GROUP_LABELS as $g => $lbl ) {
 			if ( 'all' !== $g && empty( $counts[ $g ] ) ) {
 				continue;
@@ -425,9 +425,9 @@ class Admin {
 		echo '</nav>';
 
 		echo '<div class="ss-tablewrap"><table class="ss-table ss-table--videos"><colgroup><col class="c-video"><col class="c-status"><col class="c-trans"><col class="c-posts"><col class="c-ai"><col class="c-act"></colgroup>';
-		echo '<thead><tr><th>Video</th><th>Status</th><th>Transkrip</th><th>Artikel</th><th>AI dan token</th><th>Aksi</th></tr></thead><tbody>';
+		echo '<thead><tr><th>Video</th><th>Status</th><th>Transcript</th><th>Articles</th><th>AI and tokens</th><th>Actions</th></tr></thead><tbody>';
 		if ( ! $rows ) {
-			echo '<tr data-key="empty"><td colspan="6" class="ss-empty"><strong>Belum ada video di kelompok ini.</strong><br>Isi channel dan API key di Pengaturan, lalu klik "Ambil data YouTube" di atas.</td></tr>';
+			echo '<tr data-key="empty"><td colspan="6" class="ss-empty"><strong>There are no videos in this group yet.</strong><br>Set the channel and API key in Settings, then click "Fetch YouTube data" above.</td></tr>';
 		}
 		foreach ( $rows as $r ) {
 			self::video_row( $r, $targets );
@@ -453,7 +453,7 @@ class Admin {
 		echo '<div class="ss-vinfo"><a class="ss-vtitle" href="' . esc_url( Youtube::shorts_url( $vid ) ) . '" target="_blank" rel="noopener">' . esc_html( $r['title'] ?: $vid ) . '</a>';
 		echo '<div class="ss-vmeta"><code>' . esc_html( $vid ) . '</code>';
 		if ( (int) $r['duration_seconds'] > 0 ) {
-			echo '<span>' . (int) $r['duration_seconds'] . ' dtk</span>';
+			echo '<span>' . (int) $r['duration_seconds'] . ' sec</span>';
 		}
 		if ( ! empty( $r['published_at'] ) ) {
 			echo '<span>' . esc_html( wp_date( 'd M Y', strtotime( $r['published_at'] . ' UTC' ) ) ) . '</span>';
@@ -463,7 +463,7 @@ class Admin {
 		// Status.
 		echo '<td data-label="Status"><div class="ss-badges">' . self::status_badge( $status ); // phpcs:ignore WordPress.Security.EscapeOutput
 		if ( '' !== (string) $r['ai_mode'] ) {
-			echo self::badge( 'ai' === $r['ai_mode'] ? 'AI' : 'Tanpa AI', 'ai' === $r['ai_mode'] ? 'info' : 'neutral' ); // phpcs:ignore WordPress.Security.EscapeOutput
+			echo self::badge( 'ai' === $r['ai_mode'] ? 'AI' : 'No AI', 'ai' === $r['ai_mode'] ? 'info' : 'neutral' ); // phpcs:ignore WordPress.Security.EscapeOutput
 		}
 		if ( 'ok' !== $r['remote_state'] ) {
 			echo self::badge( 'Video ' . $r['remote_state'], 'danger' ); // phpcs:ignore WordPress.Security.EscapeOutput
@@ -478,16 +478,16 @@ class Admin {
 		echo '</td>';
 
 		// Transcript.
-		echo '<td data-label="Transkrip">';
+		echo '<td data-label="Transcript">';
 		if ( $t_words ) {
-			echo self::badge( $t_words . ' kata' . ( $r['transcript_lang'] ? ' · ' . $r['transcript_lang'] : '' ), 'success' ) . '<div class="ss-sub">' . esc_html( (string) ( $r['transcript_source'] ?: '-' ) ) . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput
+			echo self::badge( $t_words . ' words' . ( $r['transcript_lang'] ? ' · ' . $r['transcript_lang'] : '' ), 'success' ) . '<div class="ss-sub">' . esc_html( (string) ( $r['transcript_source'] ?: '-' ) ) . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput
 		} else {
-			echo self::badge( 'Belum ada', 'warn' ); // phpcs:ignore WordPress.Security.EscapeOutput
+			echo self::badge( 'None yet', 'warn' ); // phpcs:ignore WordPress.Security.EscapeOutput
 		}
 		echo '</td>';
 
 		// Articles per language.
-		echo '<td data-label="Artikel"><div class="ss-langs">';
+		echo '<td data-label="Articles"><div class="ss-langs">';
 		if ( $posts || $missing ) {
 			foreach ( array_values( array_unique( array_merge( $targets, array_keys( $posts ) ) ) ) as $code ) {
 				echo self::lang_badge( (string) $code, (int) ( $posts[ $code ] ?? 0 ) ); // phpcs:ignore WordPress.Security.EscapeOutput
@@ -497,39 +497,39 @@ class Admin {
 		echo '</div></td>';
 
 		// AI and tokens.
-		echo '<td data-label="AI dan token">';
+		echo '<td data-label="AI and tokens">';
 		if ( '' !== (string) $r['model'] ) {
-			echo '<div>' . esc_html( $r['model'] ) . '</div><div class="ss-sub">' . (int) $r['tokens_in'] . ' / ' . (int) $r['tokens_out'] . ' token</div>';
+			echo '<div>' . esc_html( $r['model'] ) . '</div><div class="ss-sub">' . (int) $r['tokens_in'] . ' / ' . (int) $r['tokens_out'] . ' tokens</div>';
 		} else {
 			echo '<span class="ss-muted">-</span>';
 		}
 		echo '</td>';
 
 		// Actions.
-		echo '<td data-label="Aksi"><div class="ss-actions-col">';
+		echo '<td data-label="Actions"><div class="ss-actions-col">';
 		if ( $processable ) {
-			echo '<button type="button" class="button button-primary button-small" data-ss-process data-video="' . esc_attr( $vid ) . '" data-mode="ai">Buat artikel (AI)</button>';
-			echo '<button type="button" class="button button-small" data-ss-process data-video="' . esc_attr( $vid ) . '" data-mode="plain">Buat artikel tanpa AI</button>';
+			echo '<button type="button" class="button button-primary button-small" data-ss-process data-video="' . esc_attr( $vid ) . '" data-mode="ai">Create article (AI)</button>';
+			echo '<button type="button" class="button button-small" data-ss-process data-video="' . esc_attr( $vid ) . '" data-mode="plain">Create article without AI</button>';
 			echo '<button type="button" class="button button-small" data-ss-process data-video="' . esc_attr( $vid ) . '" data-mode="ai" data-dry="1">Dry-run</button>';
 		}
 		$skipped = 'skipped' === $status;
-		$confirm = $posts && ! $skipped ? ' data-confirm="Artikel video ini akan ditarik ke draft dan tidak tampil di situs. Lanjutkan?"' : '';
+		$confirm = $posts && ! $skipped ? ' data-confirm="The articles of this video will be moved to draft and will no longer show on the site. Continue?"' : '';
 		self::form_open( 'mark_type' );
-		echo '<input type="hidden" name="video_id" value="' . esc_attr( $vid ) . '"><input type="hidden" name="is_short" value="' . ( $skipped ? '1' : '0' ) . '"><button class="button button-small"' . $confirm . '>' . ( $skipped ? 'Tandai sebagai Shorts' : 'Tandai bukan Shorts' ) . '</button></form>'; // phpcs:ignore WordPress.Security.EscapeOutput
+		echo '<input type="hidden" name="video_id" value="' . esc_attr( $vid ) . '"><input type="hidden" name="is_short" value="' . ( $skipped ? '1' : '0' ) . '"><button class="button button-small"' . $confirm . '>' . ( $skipped ? 'Mark as a Short' : 'Mark as not a Short' ) . '</button></form>'; // phpcs:ignore WordPress.Security.EscapeOutput
 		if ( in_array( $status, [ 'published', 'scheduled' ], true ) ) {
 			self::form_open( 'to_draft' );
-			echo '<input type="hidden" name="video_id" value="' . esc_attr( $vid ) . '"><button class="button button-small">Tarik ke draft</button></form>';
+			echo '<input type="hidden" name="video_id" value="' . esc_attr( $vid ) . '"><button class="button button-small">Move to draft</button></form>';
 		}
 		if ( $missing && in_array( $status, [ 'published', 'scheduled', 'drafted' ], true ) ) {
-			echo '<button type="button" class="button button-small button-primary" data-ss-process data-mode="complete" data-video="' . esc_attr( $vid ) . '" data-langs="' . esc_attr( implode( ',', $missing ) ) . '">Buat bahasa yang belum ada (' . esc_html( strtoupper( implode( ', ', $missing ) ) ) . ')</button>';
+			echo '<button type="button" class="button button-small button-primary" data-ss-process data-mode="complete" data-video="' . esc_attr( $vid ) . '" data-langs="' . esc_attr( implode( ',', $missing ) ) . '">Create missing languages (' . esc_html( strtoupper( implode( ', ', $missing ) ) ) . ')</button>';
 		}
 		if ( $posts && '' !== (string) $r['model'] && Prompt::VERSION !== (string) $r['prompt_version'] && in_array( $status, [ 'published', 'scheduled', 'drafted' ], true ) ) {
-			echo '<button type="button" class="button button-small" data-ss-process data-mode="refresh" data-video="' . esc_attr( $vid ) . '" title="Tulis ulang isi artikel dengan prompt terbaru. Slug dan status tidak berubah.">Perbarui ke prompt ' . esc_html( Prompt::VERSION ) . '</button>';
+			echo '<button type="button" class="button button-small" data-ss-process data-mode="refresh" data-video="' . esc_attr( $vid ) . '" title="Rewrites the article with the latest prompt. Slug and status stay the same.">Update to prompt ' . esc_html( Prompt::VERSION ) . '</button>';
 		}
 		if ( $posts && Polylang_Bridge::active() ) {
-			echo '<button type="button" class="button button-small" data-ss-repair data-video="' . esc_attr( $vid ) . '">Perbaiki bahasa (Polylang)</button>';
+			echo '<button type="button" class="button button-small" data-ss-repair data-video="' . esc_attr( $vid ) . '">Fix language (Polylang)</button>';
 		}
-		echo '<button type="button" class="button button-small" data-ss-transcript data-video="' . esc_attr( $vid ) . '">' . ( $transcript ? 'Ambil ulang transkrip' : 'Ambil transkrip' ) . '</button>';
+		echo '<button type="button" class="button button-small" data-ss-transcript data-video="' . esc_attr( $vid ) . '">' . ( $transcript ? 'Refetch transcript' : 'Fetch transcript' ) . '</button>';
 		echo '</div></td></tr>';
 
 		// Detail row: dry-run result and transcript.
@@ -538,10 +538,10 @@ class Admin {
 			if ( 'dryrun' === $status && ! empty( $r['payload'] ) ) {
 				self::payload_preview( $r );
 			}
-			echo '<details><summary>Transkrip' . ( $transcript ? ' (' . (int) $t_words . ' kata)' : '' ) . '</summary>';
+			echo '<details><summary>Transcript' . ( $transcript ? ' (' . (int) $t_words . ' words)' : '' ) . '</summary>';
 			if ( $processable ) {
 				self::form_open( 'save_transcript' );
-				echo '<input type="hidden" name="video_id" value="' . esc_attr( $vid ) . '"><textarea name="transcript" rows="6" aria-label="Transkrip ' . esc_attr( $vid ) . '" placeholder="Tempel atau edit transkrip di sini">' . esc_textarea( $transcript ) . '</textarea><button class="button button-small">Simpan transkrip</button></form>';
+				echo '<input type="hidden" name="video_id" value="' . esc_attr( $vid ) . '"><textarea name="transcript" rows="6" aria-label="Transcript of ' . esc_attr( $vid ) . '" placeholder="Paste or edit the transcript here">' . esc_textarea( $transcript ) . '</textarea><button class="button button-small">Save transcript</button></form>';
 			} else {
 				echo '<pre class="ss-pre">' . esc_html( mb_substr( $transcript, 0, 4000 ) ) . '</pre>';
 			}
@@ -555,7 +555,7 @@ class Admin {
 		if ( ! $articles ) {
 			return;
 		}
-		echo '<details><summary>Hasil dry-run (' . count( $articles ) . ' bahasa)</summary>';
+		echo '<details><summary>Dry-run result (' . count( $articles ) . ' languages)</summary>';
 		foreach ( $articles as $lang => $article ) {
 			self::article_preview( (string) $lang, $article, $row );
 		}
@@ -569,16 +569,16 @@ class Admin {
 		$words  = Quality_Gate::word_count( Quality_Gate::plain( $html ), $lang );
 		$issues = Quality_Gate::check( $a, $lang, Settings::min_words(), 'plain' !== $row['ai_mode'], (string) $row['title'] );
 		$facts  = [
-			'Judul'            => $title . ' (' . mb_strlen( $title ) . ' karakter)',
+			'Title'            => $title . ' (' . mb_strlen( $title ) . ' characters)',
 			'Focus keyword'    => (string) ( $a['focus_keyword'] ?? '' ),
 			'Slug'             => (string) ( $a['slug'] ?? '' ),
-			'Meta description' => '' !== $meta ? $meta . ' (' . mb_strlen( $meta ) . ' karakter)' : '',
-			'Tag'              => implode( ', ', (array) ( $a['tags'] ?? [] ) ),
-			'Ringkasan'        => (string) ( $a['summary'] ?? '' ),
+			'Meta description' => '' !== $meta ? $meta . ' (' . mb_strlen( $meta ) . ' characters)' : '',
+			'Tags'             => implode( ', ', (array) ( $a['tags'] ?? [] ) ),
+			'Summary'          => (string) ( $a['summary'] ?? '' ),
 		];
 
 		echo '<details class="ss-preview"><summary><span class="ss-preview__lang">' . esc_html( Languages::name( $lang ) ) . '</span> <span class="ss-badges">';
-		echo self::badge( $words . ' kata' ) . self::badge( $issues ? count( $issues ) . ' masalah' : 'Lolos quality gate', $issues ? 'warn' : 'success' ); // phpcs:ignore WordPress.Security.EscapeOutput
+		echo self::badge( $words . ' words' ) . self::badge( $issues ? count( $issues ) . ' issues' : 'Passed quality gate', $issues ? 'warn' : 'success' ); // phpcs:ignore WordPress.Security.EscapeOutput
 		echo '</span></summary>';
 
 		if ( $issues ) {
@@ -595,7 +595,7 @@ class Admin {
 		}
 		echo '</dl>';
 
-		echo '<h4>Isi artikel</h4><div class="ss-preview__body" lang="' . esc_attr( $lang ) . '" tabindex="0" role="region" aria-label="' . esc_attr( 'Isi artikel ' . Languages::name( $lang ) ) . '">' . wp_kses_post( $html ) . '</div>';
+		echo '<h4>Article content</h4><div class="ss-preview__body" lang="' . esc_attr( $lang ) . '" tabindex="0" role="region" aria-label="' . esc_attr( 'Article content, ' . Languages::name( $lang ) ) . '">' . wp_kses_post( $html ) . '</div>';
 
 		if ( ! empty( $a['faq'] ) ) {
 			echo '<h4>FAQ (' . count( (array) $a['faq'] ) . ')</h4><dl class="ss-preview__faq" lang="' . esc_attr( $lang ) . '">';
@@ -627,9 +627,9 @@ class Admin {
 				break;
 			case 'secret':
 				$has = '' !== (string) $val;
-				echo '<div class="ss-secret"><input type="password" autocomplete="new-password" id="' . esc_attr( $id ) . '" name="' . esc_attr( $name ) . '" placeholder="' . ( $has ? 'Tersimpan. Klik Lihat untuk menampilkan, atau ketik key baru.' : 'Belum diisi' ) . '">';
-				echo '<button type="button" class="button" data-ss-eye data-key="' . esc_attr( $key ) . '" data-stored="' . ( $has ? '1' : '0' ) . '">Lihat</button>';
-				echo $has ? '<span class="ss-chip ss-chip--ok">tersimpan: ' . esc_html( Settings::mask( (string) $val ) ) . '</span>' : '<span class="ss-chip ss-chip--warn">kosong</span>'; // phpcs:ignore WordPress.Security.EscapeOutput
+				echo '<div class="ss-secret"><input type="password" autocomplete="new-password" id="' . esc_attr( $id ) . '" name="' . esc_attr( $name ) . '" placeholder="' . ( $has ? 'Saved. Click Show to reveal it, or type a new key.' : 'Not set' ) . '">';
+				echo '<button type="button" class="button" data-ss-eye data-key="' . esc_attr( $key ) . '" data-stored="' . ( $has ? '1' : '0' ) . '">Show</button>';
+				echo $has ? '<span class="ss-chip ss-chip--ok">saved: ' . esc_html( Settings::mask( (string) $val ) ) . '</span>' : '<span class="ss-chip ss-chip--warn">empty</span>'; // phpcs:ignore WordPress.Security.EscapeOutput
 				echo '</div>';
 				break;
 			case 'select':
@@ -646,7 +646,7 @@ class Admin {
 				// Plain text input (can be typed manually) + suggestions from GET /models via a button.
 				echo '<div class="ss-model"><input type="text" list="' . esc_attr( $id ) . '_list" id="' . esc_attr( $id ) . '" name="' . esc_attr( $name ) . '" value="' . esc_attr( (string) $val ) . '" autocomplete="off">';
 				echo '<datalist id="' . esc_attr( $id ) . '_list"></datalist>';
-				echo '<button type="button" class="button" data-ss-models="' . esc_attr( $id ) . '">Ambil daftar model</button>';
+				echo '<button type="button" class="button" data-ss-models="' . esc_attr( $id ) . '">Fetch model list</button>';
 				echo '<span class="ss-help" role="status" aria-live="polite"></span></div>';
 				break;
 			case 'number':
@@ -668,13 +668,13 @@ class Admin {
 		$schema = Settings::schema();
 
 		echo '<div class="wrap ss-wrap">';
-		self::hero( 'Pengaturan', 'Semua nilai di form ini bisa diuji dulu sebelum disimpan.' );
+		self::hero( 'Settings', 'You can test every value in this form before saving it.' );
 
 		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" id="ss-form">';
 		echo '<input type="hidden" name="action" value="shortsmith_save_settings"><input type="hidden" name="ss_tab" id="ss_tab" value="">';
 		wp_nonce_field( self::NONCE );
 
-		echo '<nav class="ss-tabs" role="tablist" aria-label="Bagian pengaturan">';
+		echo '<nav class="ss-tabs" role="tablist" aria-label="Settings sections">';
 		foreach ( Settings::sections() as $sec => $title ) {
 			echo '<button type="button" class="ss-tab" role="tab" id="ss-tab-' . esc_attr( $sec ) . '" aria-controls="ss-panel-' . esc_attr( $sec ) . '" aria-selected="false" tabindex="-1" data-tab="' . esc_attr( $sec ) . '">' . esc_html( $title ) . '</button>';
 		}
@@ -698,57 +698,57 @@ class Admin {
 
 			if ( 'publish' === $sec ) {
 				self::test_box(
-					'Uji Polylang',
-					'Memeriksa pencocokan kode bahasa dengan bahasa Polylang dan kondisi artikel terakhir. "Perbaiki" mengatur ulang bahasa dan hubungan terjemahan semua artikel ID + EN yang sudah dibuat.',
-					'<div class="ss-test__row"><button type="button" class="button button-primary" data-ss-test="test_polylang">Periksa Polylang</button> <button type="button" class="button" data-ss-test="repair_polylang">Perbaiki bahasa artikel yang sudah terbit</button></div>'
+					'Test Polylang',
+					'Checks how the language codes match the Polylang languages and the state of the latest articles. "Fix" sets the language and translation links of every existing article again.',
+					'<div class="ss-test__row"><button type="button" class="button button-primary" data-ss-test="test_polylang">Check Polylang</button> <button type="button" class="button" data-ss-test="repair_polylang">Fix language of existing articles</button></div>'
 				);
 			}
 			if ( 'youtube' === $sec ) {
 				self::test_box(
-					'Uji YouTube',
-					'Membaca upload terbaru tiap channel lewat YouTube Data API dengan nilai di form.',
-					'<div class="ss-test__row"><button type="button" class="button button-primary" data-ss-test="test_youtube">Tes YouTube</button></div>'
+					'Test YouTube',
+					'Reads the latest uploads of each channel through the YouTube Data API with the values in the form.',
+					'<div class="ss-test__row"><button type="button" class="button button-primary" data-ss-test="test_youtube">Test YouTube</button></div>'
 				);
 			}
 			if ( 'transcript' === $sec ) {
 				self::test_box(
-					'Uji Supadata',
-					'Mengambil transkrip satu video dengan key dan mode di form. Memakai kredit Supadata (native 1 kredit). Jika video sudah ada di daftar dan belum punya transkrip, hasilnya disimpan.',
-					'<div class="ss-test__row"><input type="text" name="test_video_id" aria-label="ID video" placeholder="ID video (kosong = video terbaru)" data-ss-video> <button type="button" class="button button-primary" data-ss-test="test_supadata">Tes Supadata</button></div>'
+					'Test Supadata',
+					'Fetches the transcript of one video with the key and mode in the form. Uses Supadata credits (native: 1 credit). If the video is in the list and has no transcript yet, the result is saved.',
+					'<div class="ss-test__row"><input type="text" name="test_video_id" aria-label="Video ID" placeholder="Video ID (empty = latest video)" data-ss-video> <button type="button" class="button button-primary" data-ss-test="test_supadata">Test Supadata</button></div>'
 				);
 			}
 			if ( 'ai' === $sec ) {
 				self::test_box(
-					'Uji AI',
-					'Memakai provider dan key yang sedang ada di form, tanpa perlu menyimpan dulu.',
-					'<div class="ss-test__row"><button type="button" class="button button-primary" data-ss-test="test_ai" data-mode="ping">Tes koneksi AI</button> <span class="ss-help">Cepat dan murah: hanya teks pendek.</span></div>'
-					. '<div class="ss-test__row"><input type="text" name="test_video_id" aria-label="ID video" placeholder="ID video (kosong = video terbaru)" data-ss-video> <button type="button" class="button" data-ss-test="test_ai" data-mode="video">Tes dengan video</button> <span class="ss-help">Mengambil transkrip Supadata lalu memanggil AI sungguhan (memakai kredit dan token), tanpa menyimpan apa pun.</span></div>'
+					'Test AI',
+					'Uses the provider and key currently in the form, no need to save first.',
+					'<div class="ss-test__row"><button type="button" class="button button-primary" data-ss-test="test_ai" data-mode="ping">Test AI connection</button> <span class="ss-help">Fast and cheap: only a short text.</span></div>'
+					. '<div class="ss-test__row"><input type="text" name="test_video_id" aria-label="Video ID" placeholder="Video ID (empty = latest video)" data-ss-video> <button type="button" class="button" data-ss-test="test_ai" data-mode="video">Test with a video</button> <span class="ss-help">Fetches the Supadata transcript, then makes a real AI call (uses credits and tokens). Nothing is saved.</span></div>'
 				);
 			}
 			if ( 'notify' === $sec ) {
 				self::test_box(
-					'Uji email',
-					'Mengirim email tes ke penerima notifikasi memakai pengaturan SMTP di form.',
-					'<div class="ss-test__row"><button type="button" class="button button-primary" data-ss-test="test_mail">Kirim email tes</button></div>'
+					'Test email',
+					'Sends a test email to the notification recipient with the SMTP settings in the form.',
+					'<div class="ss-test__row"><button type="button" class="button button-primary" data-ss-test="test_mail">Send test email</button></div>'
 				);
 			}
 			echo '</section>';
 		}
 
-		echo '<div class="ss-savebar"><span class="ss-help">Perubahan baru berlaku setelah disimpan.</span><button type="submit" class="button button-primary button-large">Simpan pengaturan</button></div>';
+		echo '<div class="ss-savebar"><span class="ss-help">Changes take effect after you save.</span><button type="submit" class="button button-primary button-large">Save settings</button></div>';
 		echo '</form></div>';
 	}
 
 	private static function status_card(): void {
 		$rows = [
-			'Versi plugin / DB' => SHORTSMITH_VERSION . ' / ' . ( get_option( Migrator::OPTION_VERSION ) ?: '-' ),
-			'Migrasi'           => count( Migrator::applied() ) . ' diterapkan, ' . count( Migrator::pending() ) . ' tertunda',
-			'Bahasa artikel'    => strtoupper( implode( ', ', Languages::targets() ) ),
-			'Zona waktu situs'  => wp_timezone_string(),
-			'DISABLE_WP_CRON'   => ( defined( 'DISABLE_WP_CRON' ) && DISABLE_WP_CRON ) ? 'aktif (pastikan cron server memanggil wp-cron.php)' : 'tidak aktif (jadwal bergantung pada kunjungan situs)',
-			'Plugin bahasa'     => Polylang_Bridge::active() ? 'Polylang terdeteksi (' . implode( ', ', array_map( fn( $l ) => $l['slug'], Polylang_Bridge::languages() ) ) . ')' : 'Tidak ada Polylang: memakai hreflang manual',
+			'Plugin / DB version' => SHORTSMITH_VERSION . ' / ' . ( get_option( Migrator::OPTION_VERSION ) ?: '-' ),
+			'Migrations'        => count( Migrator::applied() ) . ' applied, ' . count( Migrator::pending() ) . ' pending',
+			'Article languages' => strtoupper( implode( ', ', Languages::targets() ) ),
+			'Site timezone'     => wp_timezone_string(),
+			'DISABLE_WP_CRON'   => ( defined( 'DISABLE_WP_CRON' ) && DISABLE_WP_CRON ) ? 'on (make sure the server cron calls wp-cron.php)' : 'off (the schedule depends on site visits)',
+			'Language plugin'   => Polylang_Bridge::active() ? 'Polylang detected (' . implode( ', ', array_map( fn( $l ) => $l['slug'], Polylang_Bridge::languages() ) ) . ')' : 'No Polylang: using manual hreflang tags',
 		];
-		echo '<div class="ss-card"><div class="ss-card__head"><h2>Status sistem</h2></div><table class="ss-kv"><tbody>';
+		echo '<div class="ss-card"><div class="ss-card__head"><h2>System status</h2></div><table class="ss-kv"><tbody>';
 		foreach ( $rows as $k => $v ) {
 			echo '<tr><th>' . esc_html( $k ) . '</th><td>' . esc_html( (string) $v ) . '</td></tr>';
 		}
@@ -790,29 +790,29 @@ class Admin {
 		$base = [ 'page' => 'shortsmith-logs', 'q' => $q ];
 
 		echo '<div class="wrap ss-wrap">';
-		self::hero( 'Log', 'Kejadian pipeline, error, dan peringatan. Data lama dipangkas otomatis sesuai pengaturan retensi.' );
-		echo '<div class="ss-card"><div class="ss-toolbar"><nav class="ss-filters" aria-label="Filter level log">';
-		foreach ( [ '' => 'Semua', 'error' => 'Error', 'warning' => 'Peringatan', 'info' => 'Info' ] as $k => $lbl ) {
+		self::hero( 'Log', 'Pipeline events, errors, and warnings. Old entries are removed automatically based on the retention settings.' );
+		echo '<div class="ss-card"><div class="ss-toolbar"><nav class="ss-filters" aria-label="Filter by log level">';
+		foreach ( [ '' => 'All', 'error' => 'Error', 'warning' => 'Warning', 'info' => 'Info' ] as $k => $lbl ) {
 			$n = '' === $k ? array_sum( $counts ) : $counts[ $k ];
 			echo '<a class="ss-filter ss-filter--' . esc_attr( $k ) . ( $level === $k ? ' is-active" aria-current="page' : '' ) . '" href="' . esc_url( add_query_arg( array_merge( $base, [ 'level' => $k ] ), admin_url( 'admin.php' ) ) ) . '">' . esc_html( $lbl ) . ' <span>' . (int) $n . '</span></a>';
 		}
-		echo '</nav><form method="get" class="ss-search" role="search"><input type="hidden" name="page" value="shortsmith-logs"><input type="hidden" name="level" value="' . esc_attr( $level ) . '"><input type="search" name="q" aria-label="Cari log" value="' . esc_attr( $q ) . '" placeholder="Cari pesan, event, atau ID video"><button class="button">Cari</button></form></div>';
+		echo '</nav><form method="get" class="ss-search" role="search"><input type="hidden" name="page" value="shortsmith-logs"><input type="hidden" name="level" value="' . esc_attr( $level ) . '"><input type="search" name="q" aria-label="Search the log" value="' . esc_attr( $q ) . '" placeholder="Search message, event, or video ID"><button class="button">Search</button></form></div>';
 
 		echo '<div class="ss-tablewrap"><table class="ss-table ss-table--logs"><colgroup><col class="c-time"><col class="c-level"><col class="c-event"><col class="c-lvideo"><col class="c-msg"></colgroup>';
-		echo '<thead><tr><th>Waktu</th><th>Level</th><th>Event</th><th>Video</th><th>Pesan</th></tr></thead><tbody>';
+		echo '<thead><tr><th>Time</th><th>Level</th><th>Event</th><th>Video</th><th>Message</th></tr></thead><tbody>';
 		if ( ! $rows ) {
-			echo '<tr><td colspan="5" class="ss-empty"><strong>Tidak ada log yang cocok.</strong><br>Ubah filter level atau kata kunci pencarian.</td></tr>';
+			echo '<tr><td colspan="5" class="ss-empty"><strong>No matching log entries.</strong><br>Change the level filter or the search term.</td></tr>';
 		}
 		foreach ( $rows as $r ) {
 			$ts = strtotime( $r['created_at'] . ' UTC' );
-			echo '<tr class="ss-tr ss-lv-' . esc_attr( $r['level'] ) . '"><td data-label="Waktu"><div>' . esc_html( wp_date( 'd M Y', $ts ) ) . '</div><div class="ss-sub">' . esc_html( wp_date( 'H:i:s', $ts ) ) . '</div></td>';
+			echo '<tr class="ss-tr ss-lv-' . esc_attr( $r['level'] ) . '"><td data-label="Time"><div>' . esc_html( wp_date( 'd M Y', $ts ) ) . '</div><div class="ss-sub">' . esc_html( wp_date( 'H:i:s', $ts ) ) . '</div></td>';
 			echo '<td data-label="Level">' . self::level_badge( (string) $r['level'] ) . '</td>';
 			echo '<td data-label="Event"><code>' . esc_html( $r['event'] ) . '</code></td>';
 			echo '<td data-label="Video">' . ( $r['video_id'] ? '<a href="' . esc_url( Youtube::shorts_url( $r['video_id'] ) ) . '" target="_blank" rel="noopener"><code>' . esc_html( $r['video_id'] ) . '</code></a>' : '<span class="ss-muted">-</span>' ) . '</td>';
-			echo '<td data-label="Pesan"><div class="ss-msg">' . esc_html( (string) $r['message'] ) . '</div>';
+			echo '<td data-label="Message"><div class="ss-msg">' . esc_html( (string) $r['message'] ) . '</div>';
 			if ( ! empty( $r['context'] ) ) {
 				$ctx = json_decode( (string) $r['context'], true );
-				echo '<details class="ss-ctx"><summary>Detail</summary><pre class="ss-pre">' . esc_html( is_array( $ctx ) ? wp_json_encode( $ctx, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES ) : (string) $r['context'] ) . '</pre></details>';
+				echo '<details class="ss-ctx"><summary>Details</summary><pre class="ss-pre">' . esc_html( is_array( $ctx ) ? wp_json_encode( $ctx, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES ) : (string) $r['context'] ) . '</pre></details>';
 			}
 			echo '</td></tr>';
 		}
@@ -823,11 +823,11 @@ class Admin {
 
 	public static function page_changelog(): void {
 		$file = SHORTSMITH_DIR . 'CHANGELOG.md';
-		$md   = is_readable( $file ) ? (string) file_get_contents( $file ) : 'CHANGELOG.md tidak ditemukan.';
+		$md   = is_readable( $file ) ? (string) file_get_contents( $file ) : 'CHANGELOG.md was not found.';
 
 		echo '<div class="wrap ss-wrap">';
-		self::hero( 'Changelog', 'Riwayat perubahan. Versi terpasang: ' . SHORTSMITH_VERSION );
+		self::hero( 'Changelog', 'Release history. Installed version: ' . SHORTSMITH_VERSION );
 		echo '<div class="ss-card ss-changelog">' . wp_kses_post( Changelog::to_html( $md ) ) . '</div>';
-		echo '<p class="ss-help">Dibuat oleh <a href="' . esc_url( self::AUTHOR_URL ) . '" target="_blank" rel="noopener">' . esc_html( self::AUTHOR_NAME ) . '</a> &middot; ' . esc_html( preg_replace( '#^https?://#', '', self::AUTHOR_URL ) ) . '</p></div>';
+		echo '<p class="ss-help">Made by <a href="' . esc_url( self::AUTHOR_URL ) . '" target="_blank" rel="noopener">' . esc_html( self::AUTHOR_NAME ) . '</a> &middot; ' . esc_html( preg_replace( '#^https?://#', '', self::AUTHOR_URL ) ) . '</p></div>';
 	}
 }

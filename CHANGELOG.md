@@ -1,307 +1,312 @@
 # Changelog
 
-Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
+
+## [0.16.0] - 2026-12-22
+
+### Changed
+- **The plugin is now in English**: plugin description, admin pages, notices, log messages, emails, WP-CLI output, and this changelog. Articles are still written in the languages chosen in the settings. Messages saved before this version stay in Indonesian.
 
 ## [0.15.1] - 2026-12-22
 
 ### Fixed
-- Pesan "Bahasa gagal dibuat" pada hasil dry-run menyuruh memakai tombol yang tidak ada. Kini mengarahkan ke **Dry-run** atau **Buat artikel (AI)**.
+- The "Languages that could not be created" message on a dry-run result pointed to a button that does not exist there. It now points to **Dry-run** or **Create article (AI)**.
 
 ### Added
-- Jawaban AI yang tidak bisa dibaca kini dicatat utuh di halaman Log (event `output_invalid`), beserta alasan JSON-nya rusak.
+- AI answers that cannot be read are now stored in full on the Log page (event `output_invalid`), together with the reason the JSON is broken.
 
 ## [0.15.0] - 2026-12-22
 
 ### Added
-- Setiap rilis di GitHub otomatis mendapat `shortsmith.zip` yang siap dipasang.
+- Every GitHub release automatically gets a `shortsmith.zip` that is ready to install.
 
 ### Fixed
-- **Memasang versi baru kini mengganti versi lama**, apa pun nama folder di dalam zip (termasuk zip "Source code" dari GitHub). Sebelumnya terpasang sebagai plugin kedua.
-- Bila ada beberapa Shortsmith aktif, hanya versi terbaru yang dibiarkan aktif. Sebelumnya yang berjalan adalah versi terlama.
-- Menghapus salinan lama tidak lagi bisa menghapus pengaturan dan daftar video yang masih dipakai.
+- **Installing a new version now replaces the old one**, whatever the folder inside the zip is called (including the "Source code" zip from GitHub). Before, it was installed as a second plugin.
+- When several copies of Shortsmith are active, only the newest one stays active. Before, the oldest one was running.
+- Deleting an old copy can no longer delete the settings and video list that are still in use.
 
 ## [0.14.5] - 2026-12-22
 
 ### Changed
-- Hasil dry-run tertutup dari awal, termasuk panel tiap bahasa, supaya daftar video tidak panjang.
+- Dry-run results start closed, including the panel of each language, to keep the video list short.
 
 ## [0.14.4] - 2026-12-22
 
 ### Changed
-- **Hasil dry-run per bahasa** tampil sebagai panel terpisah yang bisa dibuka-tutup: jumlah kata, hasil quality gate, data SEO, isi artikel, dan FAQ.
+- **Dry-run results per language** show as separate collapsible panels: word count, quality gate result, SEO data, article content, and FAQ.
 
 ## [0.14.3] - 2026-12-22
 
 ### Fixed
-- Daftar video tidak diperbarui selama job berjalan bila halaman WordPress butuh lebih dari 3 detik untuk dimuat. Daftar kini juga selalu diperbarui saat job selesai.
-- Ringkasan job membedakan artikel yang diperbarui penuh (`refreshed`) dan sebagian (`refreshed_partly`, ada bahasa yang gagal).
+- The video list was not refreshed during a job when the WordPress page took more than 3 seconds to load. The list is now also always refreshed when a job finishes.
+- The job summary separates fully updated articles (`refreshed`) from partly updated ones (`refreshed_partly`, some languages failed).
 
 ## [0.14.2] - 2026-12-22
 
 ### Fixed
-- Artikel ganda bila proses mati tepat setelah artikel dibuat. Artikel yang sudah ada kini dipakai, tidak ditulis ulang.
-- Video tidak bisa dibuatkan artikel lagi setelah artikelnya dihapus permanen di WordPress.
-- **Perbarui artikel lama** dan **Lengkapi bahasa** berhenti di video yang sama bila video itu selalu gagal. Kini yang terakhir dicoba pindah ke belakang.
-- Membatalkan job dari antrean membuat video berstatus Menunggu, lalu diterbitkan oleh run berikutnya.
-- Jawaban AI dengan JSON rusak langsung dianggap gagal. Kini diminta ulang sekali.
-- Gangguan sementara Supadata (429 atau 5xx) membuat video menunggu tindakan manual. Kini dicoba ulang otomatis.
-- Artikel dari cron tidak punya penulis. Kini memakai administrator pertama.
-- Batas terbit harian di atas 5 menjadwalkan sebagian artikel lewat tengah malam.
-- Status job tetap menampilkan langkah terakhir setelah prosesnya mati.
-- Server SMTP yang tidak merespons menahan job sampai 5 menit per email (sekarang 20 detik).
-- Tanggal terjadwal yang diubah di WordPress tidak ikut berubah di daftar video.
+- Duplicate articles when the process died right after creating an article. The existing article is now used instead of being written again.
+- A video could not get a new article after its article was permanently deleted in WordPress.
+- **Update old articles** and **Complete languages** got stuck on the same video when that video always failed. The last one tried now moves to the back.
+- Cancelling a queued job set the video to Waiting, and the next run then published it.
+- An AI answer with broken JSON counted as a failure right away. It is now requested once more.
+- A temporary Supadata problem (429 or 5xx) left the video waiting for manual action. It is now retried automatically.
+- Articles created by cron had no author. They now use the first administrator.
+- A daily publish limit above 5 scheduled some articles past midnight.
+- The job status kept showing the last step after its process died.
+- An SMTP server that did not respond held up the job for up to 5 minutes per email (now 20 seconds).
+- A scheduled date changed in WordPress was not updated in the video list.
 
 ## [0.14.1] - 2026-12-22
 
 ### Fixed
-- **Status video mengikuti artikelnya di WordPress.** Artikel yang diterbitkan, dijadwalkan, dijadikan draft, atau dibuang lewat WordPress kini langsung memindahkan video ke tab yang benar. Artikel terjadwal juga pindah ke **Terbit** saat tayang. Video lama yang statusnya salah dikoreksi sekali saat pembaruan.
+- **The video status follows its articles in WordPress.** Publishing, scheduling, drafting, or trashing an article in WordPress now moves the video to the right tab immediately. Scheduled articles also move to **Published** when they go live. Older videos with a wrong status are corrected once during the update.
 
 ## [0.14.0] - 2026-12-22
 
 ### Added
-- **Antrean job.** Klik saat job lain berjalan tidak lagi ditolak: job masuk antrean dan berjalan otomatis satu per satu. Daftarnya tampil di kartu Job, dengan tombol **Batalkan**. Job yang sama tidak masuk dua kali.
-- Log setiap satu bahasa selesai ditulis, dan status saat AI merevisi draf.
+- **Job queue.** Clicking while another job is running is no longer refused: the job joins the queue and jobs run automatically one by one. The list shows on the Job card with a **Cancel** button. The same job is never queued twice.
+- A log entry whenever a language is finished, and a status while the AI revises a draft.
 
 ### Changed
-- Masuk antrean: Proses sekarang, Dry-run, Buat artikel, Lengkapi bahasa, Perbarui artikel, dan jadwal mingguan. **Ambil data YouTube** langsung jalan, atau antre bila ada job lain.
-- Langsung tanpa antrean: Tandai Shorts atau bukan Shorts, Tarik ke draft, Simpan dan ambil transkrip, Perbaiki bahasa. Hanya video yang artikelnya sedang ditulis yang belum bisa ditandai.
-- Menandai video bukan Shorts juga membatalkan job video itu di antrean.
-- Job yang mati di tengah jalan menahan job lain paling lama 10 menit (sebelumnya 40 menit), lalu antrean lanjut sendiri.
+- Queued: Process now, Dry-run, Create article, Complete languages, Update articles, and the weekly schedule. **Fetch YouTube data** runs directly, or waits when another job is running.
+- Immediate, without the queue: marking a video as a Short or not, Move to draft, saving and fetching transcripts, Fix language. Only a video whose article is being written cannot be marked yet.
+- Marking a video as not a Short also cancels its job in the queue.
+- A job that died halfway blocks other jobs for at most 10 minutes (was 40 minutes), then the queue continues by itself.
 
 ### Fixed
-- Jadwal mingguan terlewat satu minggu bila saat itu ada job lain berjalan.
-- Alasan penolakan tidak terlihat karena langsung tertimpa status job.
+- The weekly schedule skipped a week when another job was running at that moment.
+- The reason for a refused request was not visible because the job status replaced it immediately.
 
 ## [0.13.0] - 2026-12-22
 
 ### Added
-- Kolom Artikel punya tautan **Edit** dan **Lihat** per bahasa. Artikel draft atau terjadwal memakai **Pratinjau**. Semua terbuka di tab baru.
+- The Articles column has **Edit** and **View** links per language. Draft and scheduled articles use **Preview**. All of them open in a new tab.
 
 ### Changed
-- **Tandai bukan Shorts** kini ada di semua video, termasuk yang sudah punya artikel. Setelah konfirmasi, artikelnya ditarik ke draft (tidak dihapus) dan video pindah ke tab **Dilewati**. **Tandai sebagai Shorts** mengembalikan video ke tab Draft tanpa membuat artikel ganda.
+- **Mark as not a Short** is now available for every video, including videos that already have articles. After confirmation, the articles are moved to draft (not deleted) and the video moves to the **Skipped** tab. **Mark as a Short** returns the video to the Draft tab without creating duplicate articles.
 
 ## [0.12.0] - 2026-12-22
 
 ### Changed
-- **Judul artikel tidak lagi menyalin judul video (prompt 3.1).** AI menulis judul baru dari isi artikel dan focus keyword. Quality gate membandingkannya dengan judul video (huruf besar, tanda baca, emoji, dan hashtag diabaikan). Jika terlalu mirip, AI merevisi sekali; jika masih mirip, artikel disimpan sebagai draft.
-- Artikel AI lama bisa diberi judul baru lewat **Perbarui artikel lama**. Slug dan URL tetap. Mode tanpa AI tetap memakai judul video.
-- **Judul artikel tanpa hashtag dan emoji**, di mode AI maupun tanpa AI. Hashtag di akhir judul dihapus; di tengah kalimat hanya tanda # yang dihapus. `C#` dan nomor seri seperti `#3` tetap.
+- **Article titles no longer copy the video title (prompt 3.1).** The AI writes a new title from the article content and focus keyword. The quality gate compares it with the video title (ignoring case, punctuation, emoji, and hashtags). If they are too similar, the AI revises once; if they are still similar, the article is saved as a draft.
+- Old AI articles can get a new title through **Update old articles**. Slug and URL stay the same. No-AI mode still uses the video title.
+- **Article titles have no hashtags or emoji**, with or without AI. Hashtags at the end of the title are removed; in the middle of a sentence only the # sign is removed. `C#` and series numbers such as `#3` stay.
 
 ## [0.11.0] - 2026-12-22
 
 ### Changed
-- **Halaman Video live tanpa reload.** Daftar, jumlah per tab, dan pemakaian token diperbarui sendiri: tiap 3 detik saat job berjalan, tiap 15 detik saat idle (termasuk run dari cron). Hanya baris yang berubah yang diganti, jadi transkrip yang sedang diketik tidak hilang.
-- Filter, nomor halaman, dan aksi per video (tarik ke draft, tandai Shorts, simpan dan ambil transkrip) berjalan tanpa memuat ulang halaman.
+- **The Videos page is live, without reloading.** The list, tab counts, and token usage refresh by themselves: every 3 seconds during a job and every 15 seconds while idle (including runs started by cron). Only changed rows are replaced, so a transcript you are typing is not lost.
+- Filters, page numbers, and row actions (move to draft, mark Shorts, save and fetch transcripts) work without reloading the page.
 
 ## [0.10.0] - 2026-12-22
 
 ### Added
-- Tombol **Tandai bukan Shorts** di daftar video: memindahkan video ke tab **Dilewati**. Di tab itu ada **Tandai sebagai Shorts** untuk mengembalikannya ke antrean. Pilihan manual tidak ditimpa pemeriksaan otomatis.
+- **Mark as not a Short** button in the video list: moves the video to the **Skipped** tab. That tab has **Mark as a Short** to return it to the queue. The automatic check does not override a manual choice.
 
 ### Changed
-- Setelah aksi di daftar video, halaman kembali ke tab dan nomor halaman yang sama.
+- After an action in the video list, the page returns to the same tab and page number.
 
 ## [0.9.0] - 2026-12-22
 
 ### Added
-- Tombol **Ambil data YouTube** di kartu Job: memperbarui daftar video dari semua channel dan memeriksa ulang mana yang Shorts, langsung tanpa menunggu cron. Tidak membuat artikel dan tidak memakai kredit Supadata atau token AI.
-- Penjelasan fungsi tiap tombol utama di kartu Job.
+- **Fetch YouTube data** button on the Job card: refreshes the video list from every channel and rechecks which videos are Shorts, directly and without waiting for cron. It creates no articles and uses no Supadata credits or AI tokens.
+- An explanation of each main button on the Job card.
 
 ### Fixed
-- Warna hover tombol kuning (Proses sekarang, Simpan pengaturan) hilang karena token warnanya menunjuk ke dirinya sendiri. Hover tombol lain di permukaan gelap kini lebih jelas.
+- The hover color of the yellow buttons (Process now, Save settings) disappeared because its color token pointed to itself. Hover on other buttons on dark surfaces is also clearer.
 
 ## [0.8.1] - 2026-12-22
 
 ### Fixed
-- **Deteksi Shorts memakai jawaban YouTube, bukan durasi saja.** Plugin memeriksa `youtube.com/shorts/ID`: Shorts terbuka langsung, video biasa dialihkan ke `/watch`. Video horizontal di bawah 3 menit tidak lagi dianggap Shorts. Tanpa kuota API tambahan. Jika YouTube tidak memberi jawaban jelas, plugin memakai durasi dan orientasi video, lalu memeriksa ulang di run berikutnya.
-- Video lama yang belum punya artikel diperiksa ulang (maks 50 per run) dan dipindah ke status yang benar (migrasi `2026_12_22_000008_add_is_short`).
+- **Shorts detection uses the answer from YouTube instead of duration only.** The plugin checks `youtube.com/shorts/ID`: a Short opens directly, a regular video redirects to `/watch`. Landscape videos under 3 minutes no longer count as Shorts. No extra API quota. If YouTube gives no clear answer, the plugin uses the duration and orientation of the video, then checks again in the next run.
+- Older videos without an article are rechecked (up to 50 per run) and moved to the right status (migration `2026_12_22_000008_add_is_short`).
 
 ## [0.8.0] - 2026-12-22
 
 ### Added
-- **Banyak channel.** Kolom Channel YouTube menerima satu channel per baris: ID berawalan UC, @handle, atau URL channel. Channel ID lama tetap berlaku. Channel yang gagal dilaporkan lewat log dan email tanpa menghentikan channel lain.
-- **Tes YouTube** menampilkan hasil per channel.
+- **Multiple channels.** The YouTube channels field accepts one channel per line: an ID starting with UC, an @handle, or a channel URL. An existing channel ID keeps working. A channel that fails is reported through the log and email without stopping the others.
+- **Test YouTube** shows the result per channel.
 
 ### Changed
-- Video yang dilewati (bukan Shorts) tidak lagi muncul di tab **Semua**, hanya di tab **Dilewati**.
+- Skipped videos (not Shorts) no longer show in the **All** tab, only in the **Skipped** tab.
 
 ## [0.7.0] - 2026-12-21
 
 ### Added
-- **Prompt 3.0 (SEO).** Tiap artikel punya focus keyword (di judul, kalimat pertama, minimal satu `<h2>`, meta description, dan penutup), judul 50-65 karakter, slug 3-6 kata, meta description 120-155 karakter. Hierarki wajib: paragraf pembuka tanpa heading, 4-6 bagian `<h2>` (120-250 kata), `<h3>` hanya di dalam `<h2>`, `<h2>` penutup berisi langkah lanjut.
-- **Pengembangan isi.** Transkrip Shorts yang pendek boleh dikembangkan dengan pengetahuan umum yang akurat dan masih satu topik (definisi, latar belakang, langkah rinci, kesalahan umum, contoh), supaya panjang minimum tercapai tanpa pengisi. Mengarang angka, harga, versi, kutipan, atau klaim tentang isi video tetap dilarang.
-- Deskripsi dan tag video dari YouTube Data API disimpan (migrasi `2026_12_21_000007_add_video_description_and_tags`) dan dikirim ke AI sebagai konteks. Video lama mengambilnya sekali saat diproses.
-- **Meta SEO** ditulis ke Yoast (`_yoast_wpseo_metadesc`, `_yoast_wpseo_focuskw`) dan Rank Math (`rank_math_description`, `rank_math_focus_keyword`).
-- **Schema VideoObject** (tanggal upload, durasi, thumbnail, embed) di samping FAQPage, juga lewat Yoast dan Rank Math. `hreflang="x-default"` saat tanpa Polylang.
-- **Tautan internal "Baca juga"**: maksimal 3 artikel Shortsmith terbit dalam bahasa yang sama, utamakan tag yang sama.
-- **Perbarui artikel lama ke prompt terbaru** (kartu Job dan per video): menulis ulang judul, isi, ringkasan, FAQ, dan meta SEO di tempat. Slug, status, tanggal, kategori, tag, dan tautan terjemahan tidak berubah. Versi baru hanya dipakai bila lolos quality gate.
-- **Batas token AI per bulan** (tab AI, 0 = tanpa batas). Pemakaian token bulan ini tampil di kartu Job.
-- Glosarium per bahasa: baris berawalan `[en]`, `[id]`, dst hanya berlaku untuk bahasa itu.
-- Teks tetap di artikel (judul FAQ, "Baca juga", catatan AI, label tombol putar video) untuk 18 bahasa.
+- **Prompt 3.0 (SEO).** Every article has a focus keyword (in the title, first sentence, at least one `<h2>`, meta description, and closing), a 50-65 character title, a 3-6 word slug, and a 120-155 character meta description. Required hierarchy: an opening paragraph without a heading, 4-6 `<h2>` sections (120-250 words), `<h3>` only inside an `<h2>` section, and a closing `<h2>` with next steps.
+- **Content expansion.** Short Shorts transcripts may be expanded with accurate general knowledge on the same topic (definitions, background, detailed steps, common mistakes, examples), so the minimum length is reached without filler. Inventing numbers, prices, versions, quotes, or claims about the video is still forbidden.
+- The video description and tags from the YouTube Data API are stored (migration `2026_12_21_000007_add_video_description_and_tags`) and sent to the AI as context. Older videos fetch them once when they are processed.
+- **SEO meta** is written to Yoast (`_yoast_wpseo_metadesc`, `_yoast_wpseo_focuskw`) and Rank Math (`rank_math_description`, `rank_math_focus_keyword`).
+- **VideoObject schema** (upload date, duration, thumbnail, embed) next to FAQPage, also through Yoast and Rank Math. `hreflang="x-default"` when Polylang is not used.
+- **"Read also" internal links**: up to 3 published Shortsmith articles in the same language, preferring shared tags.
+- **Update old articles to the latest prompt** (Job card and per video): rewrites the title, content, summary, FAQ, and SEO meta in place. Slug, status, date, categories, tags, and translation links stay the same. A new version is only used when it passes the quality gate.
+- **Monthly AI token limit** (AI tab, 0 = no limit). The Job card shows the token usage of this month.
+- Glossary per language: lines starting with `[en]`, `[id]`, and so on apply to that language only.
+- Fixed text inside articles (FAQ heading, "Read also", AI note, play button label) for 18 languages.
 
 ### Changed
-- **Satu panggilan AI per bahasa.** Bahasa pertama (bahasa transkrip bila termasuk target) ditulis dari transkrip, bahasa lain diadaptasi darinya. Output tidak lagi terpotong di banyak bahasa, dan perbaikan satu bahasa tidak menulis ulang semuanya. Bahasa tambahan yang gagal tidak menggagalkan video: video terbit dengan bahasa yang berhasil, sisanya bisa dilengkapi.
-- Penulisan ulang otomatis kini memperbaiki draf sebelumnya (dikirim ke AI), bukan menulis dari nol.
-- **Quality gate**: cek focus keyword di judul dan pembuka, isi wajib diawali paragraf, `<h4>`-`<h6>` ditolak. Jumlah kata untuk bahasa tanpa spasi (zh, ja, th) dihitung dari karakter. Bahasa isi dicek lewat aksara untuk ar, zh, ja, ko, th, ru, hi, dan dicek bukan bahasa Inggris untuk bahasa Latin lain.
-- Video baru dicari lewat playlist upload (50 terbaru, YouTube Data API). RSS (maks 15) hanya cadangan. Tombol **Tes YouTube** ikut memakai playlist upload.
-- Respons AI memakai `response_format: json_schema` (strict), turun ke `json_object` lalu teks biasa bila server tidak mendukung.
-- Antrean panjang dipecah: setelah 120 detik dalam satu request, sisa video dilanjutkan di request latar belakang berikutnya (WP-CLI tetap sekali jalan).
-- Deteksi judul mirip mengabaikan seri: judul dengan angka berbeda ("bagian 3" dan "bagian 4") bukan duplikat.
-- Meta description dipotong di batas kata, bukan di tengah kata.
-- `Faq_Schema` menjadi `Schema` (FAQPage dan VideoObject).
+- **One AI call per language.** The first language (the transcript language if it is a target) is written from the transcript, the others are adapted from it. Output with many languages is no longer cut off, and fixing one language does not rewrite all of them. An additional language that fails does not fail the video: it is published with the languages that succeeded, and the rest can be completed later.
+- The automatic rewrite now improves the previous draft (sent to the AI) instead of starting from zero.
+- **Quality gate**: checks the focus keyword in the title and opening, content must start with a paragraph, and `<h4>`-`<h6>` are rejected. Word counts for languages without spaces (zh, ja, th) are based on characters. The content language is checked by script for ar, zh, ja, ko, th, ru, and hi, and other Latin-script languages are checked for not being English.
+- New videos are found through the uploads playlist (latest 50, YouTube Data API). RSS (up to 15) is only a fallback. The **Test YouTube** button also uses the uploads playlist.
+- AI responses use `response_format: json_schema` (strict), falling back to `json_object` and then plain text when the server does not support it.
+- Long queues are split: after 120 seconds in one request, the remaining videos continue in the next background request (WP-CLI still runs in one go).
+- Similar title detection ignores series: titles with different numbers ("part 3" and "part 4") are not duplicates.
+- Meta descriptions are cut at a word boundary, not in the middle of a word.
+- `Faq_Schema` became `Schema` (FAQPage and VideoObject).
 
 ### Fixed
-- Output AI yang terpotong karena batas token model kini dilaporkan dengan jelas (sebelumnya "bukan JSON valid").
-- Error HTTP 429 (rate limit atau kuota) tidak lagi menghabiskan jatah 3 percobaan video.
-- Artikel bahasa selain ID/EN tidak lagi memakai teks Inggris untuk judul FAQ dan catatan AI, dan tombol putar video tidak lagi selalu berlabel Indonesia.
+- AI output cut off by the token limit of the model is now reported clearly (before: "not valid JSON").
+- HTTP 429 errors (rate limit or quota) no longer use up the 3 attempts of a video.
+- Articles in languages other than ID/EN no longer use English text for the FAQ heading and AI note, and the play button label is no longer always Indonesian.
 
 ## [0.6.1] - 2026-12-21
 
 ### Fixed
-- **Video tertahan di status `processing`.** Jika PHP mati di tengah proses (timeout, fatal error), video kini dikembalikan ke `failed` di run berikutnya dan dicoba ulang. Kejadiannya dicatat dan dikirim ke email (`stuck_recovered`). Tombol proses ulang di halaman Video juga menerima status ini.
-- **Kunci run atomik.** Kunci memakai `INSERT IGNORE` di tabel options (sebelumnya transient yang bisa lolos ganda dan kedaluwarsa setelah 30 menit di tengah run panjang). Kunci diperbarui tiap video dan dianggap basi setelah 40 menit tanpa detak. Status "sedang berjalan" di admin membaca kunci yang sama.
-- Gagal simpan ke database (update status video, insert video baru, tulis log) tidak lagi diam: dilempar sebagai error atau dicatat dengan pesan MySQL. Log yang gagal ditulis ke tabel jatuh ke `error_log` PHP.
+- **Videos stuck in the `processing` status.** If PHP dies halfway (timeout, fatal error), the video is now set to `failed` in the next run and retried. This is logged and emailed (`stuck_recovered`). The reprocess button on the Videos page also accepts this status.
+- **Atomic run lock.** The lock uses `INSERT IGNORE` in the options table (before: a transient that could be taken twice and expired after 30 minutes in the middle of a long run). The lock is refreshed for each video and counts as stale after 40 minutes without a heartbeat. The "running" status in the admin reads the same lock.
+- Failed database writes (updating a video status, inserting a new video, writing a log) are no longer silent: they are thrown as errors or logged with the MySQL message. Log entries that cannot be written to the table go to the PHP `error_log`.
 
 ### Changed
-- **Log lebih detail.** Error mencatat langkah yang gagal (`transcript`, `generate_ai`, `quality_gate`, `publish`, dst), kelas exception, kode HTTP, lokasi file:baris, dan potongan stack trace. Error HTTP menyebut host layanan (mis. `HTTP 429 dari api.openai.com`), dan tiap percobaan ulang HTTP dicatat (`http_retry`).
-- Query lebih hemat: cek video baru di feed memakai satu query `IN (...)`, jadwal terbit memakai satu query `GROUP BY` (sebelumnya sampai 60 query), deteksi judul mirip tanpa N+1, lengkapi bahasa tidak lagi memuat transkrip dan payload 300 video sekaligus, skema pengaturan di-cache per request, dan migrator tidak memindai folder `migrations/` di setiap request.
-- Migrasi `2026_12_21_000006_add_publish_at_and_log_date_indexes`: indeks `publish_at` (videos) dan `created_at` (logs).
+- **More detailed log.** Errors record the step that failed (`transcript`, `generate_ai`, `quality_gate`, `publish`, and so on), the exception class, HTTP code, file:line location, and part of the stack trace. HTTP errors name the service host (e.g. `HTTP 429 from api.openai.com`), and every HTTP retry is logged (`http_retry`).
+- Fewer queries: checking for new videos in the feed uses one `IN (...)` query, the publish schedule uses one `GROUP BY` query (was up to 60 queries), similar title detection has no N+1, completing languages no longer loads the transcripts and payloads of 300 videos at once, the settings schema is cached per request, and the migrator does not scan the `migrations/` folder on every request.
+- Migration `2026_12_21_000006_add_publish_at_and_log_date_indexes`: indexes on `publish_at` (videos) and `created_at` (logs).
 
 ## [0.6.0] - 2026-12-04
 
 ### Added
-- **Ambil daftar model** di samping kolom model: memuat ID model dari `GET {base}/models` provider (memakai nilai form, tanpa menyimpan). Nama model tetap bisa diketik manual.
-- **Prompt 2.0 (humanizer).** AI hanya merapikan transkrip menjadi artikel yang terdengar ditulis manusia: suara orang pertama, kalimat aktif, detail spesifik dari transkrip, dan larangan pola tulisan AI (formula "bukan X, tapi Y", penutup dramatis, kata AI berlebihan, bahasa promosi, em dash, sisa chatbot). Aturan diadaptasi dari [blader/humanizer](https://github.com/blader/humanizer) dan [article-writing-skills](https://github.com/IrtezaAsadRizvi/article-writing-skills) (keduanya MIT).
-- **Panjang minimum SEO**: standar panjang tidak pernah di bawah 300 kata (default 600), termasuk untuk nilai lama yang tersimpan. Prompt meminta kata kunci utama di judul, meta description, pembuka, dan heading.
+- **Fetch model list** next to the model field: loads model IDs from `GET {base}/models` of the provider (uses the form values, without saving). A model name can still be typed manually.
+- **Prompt 2.0 (humanizer).** The AI only turns the transcript into an article that sounds written by a human: first person, active sentences, specific details from the transcript, and a ban on AI writing patterns (the "not X, but Y" formula, dramatic closings, overused AI words, promotional language, em dashes, chatbot leftovers). The rules are adapted from [blader/humanizer](https://github.com/blader/humanizer) and [article-writing-skills](https://github.com/IrtezaAsadRizvi/article-writing-skills) (both MIT).
+- **SEO minimum length**: the length standard is never below 300 words (default 600), including older stored values. The prompt asks for the main keyword in the title, meta description, opening, and headings.
 
 ### Changed
-- **Provider AI hanya OpenAI-compatible.** Pilihan "Gemini" kini memakai endpoint OpenAI-compatible Gemini (`https://generativelanguage.googleapis.com/v1beta/openai`), memakai Gemini API key dan model yang sudah tersimpan. Pilihan lain memakai base URL sendiri.
-- **Transkrip Supadata selalu wajib.** AI tidak pernah membaca video. Tanpa transkrip, video berstatus `needs_transcript`. **Tes dengan video** kini mengambil transkrip Supadata dulu dan tersedia untuk semua provider.
-- Tampilan admin memakai lebar penuh layar.
-- Kolom "AI dan biaya" di daftar video menjadi "AI dan token".
-- Versi plugin 0.5.0 menjadi 0.6.0, versi prompt 1.3 menjadi 2.0.
+- **OpenAI-compatible AI providers only.** The "Gemini" option now uses the OpenAI-compatible endpoint of Gemini (`https://generativelanguage.googleapis.com/v1beta/openai`) with the saved Gemini API key and model. The other option uses your own base URL.
+- **The Supadata transcript is always required.** The AI never reads the video. Without a transcript, the video gets the `needs_transcript` status. **Test with a video** now fetches the Supadata transcript first and is available for every provider.
+- The admin pages use the full screen width.
+- The "AI and cost" column in the video list became "AI and tokens".
+- Plugin version 0.5.0 to 0.6.0, prompt version 1.3 to 2.0.
 
 ### Removed
-- Pengaturan **Lampirkan video ke Gemini**, **Harga input**, dan **Harga output** (beserta estimasi biaya di log).
-- Provider Gemini native (`Provider_Gemini`).
+- The **Attach video to Gemini**, **Input price**, and **Output price** settings (and the cost estimate in the log).
+- The native Gemini provider (`Provider_Gemini`).
 
 ## [0.5.0] - 2026-12-02
 
 ### Added
-- **Lengkapi bahasa yang belum ada.** Video yang baru punya artikel Indonesia (atau bahasa lain) kini bisa dilengkapi: tombol **Buat bahasa yang belum ada (EN, ...)** di tiap baris video, dan **Lengkapi bahasa yang belum ada** di kartu Job untuk semua video sekaligus (dibatasi "maks video per run"). Artikel yang sudah terbit dipakai sebagai sumber (adaptasi alami, bukan terjemahan kata per kata) dengan transkrip sebagai rujukan, sehingga fakta, struktur heading, dan FAQ tetap sama.
-- Artikel bahasa tambahan mengikuti status artikel sumber (terbit, terjadwal pada waktu yang sama, atau draft). Jika gagal quality gate, artikel tambahan dibuat sebagai draft. Artikel dihubungkan sebagai terjemahan Polylang dan masuk hreflang. Status video dan artikel yang sudah ada tidak diubah, dan kegagalan hanya dicatat serta dikirim ke email.
-- **Banyak bahasa.** Pengaturan baru **Bahasa artikel** (kode ISO dipisah koma, maksimal 6, default `id,en`). Run normal membuat semua bahasa target sekaligus. Prompt 1.3 membangun skema keluaran sesuai daftar bahasa.
-- **Badge seragam di semua daftar**: status video berlabel Bahasa Indonesia dengan warna konsisten (Terbit, Terjadwal, Draft, Gagal, dan seterusnya), badge mode AI, badge transkrip, badge level log (Info, Peringatan, Error), dan **badge bahasa per artikel** (hijau terbit, biru terjadwal, kuning draft, garis putus-putus belum dibuat) yang bisa diklik untuk mengedit.
-- Migrasi `2026_12_02_000005_add_posts_json`: kolom `posts_json` (bahasa => ID post) beserta pengisian dari data lama. Kolom `post_id_id` dan `post_id_en` tetap disinkronkan.
-- Tes otomatis untuk daftar bahasa, parser banyak bahasa, dan prompt dinamis (total 97 asersi).
+- **Complete missing languages.** Videos that only have an Indonesian article (or another language) can now be completed: a **Create missing languages (EN, ...)** button on each video row, and **Complete missing languages** on the Job card for all videos at once (limited by "max videos per run"). The published article is the source (a natural adaptation, not a word-for-word translation) with the transcript as a reference, so the facts, heading structure, and FAQ stay the same.
+- Additional language articles follow the status of the source article (published, scheduled at the same time, or draft). If they fail the quality gate, they are created as drafts. They are linked as Polylang translations and included in hreflang. The status of the video and its existing articles does not change, and failures are only logged and emailed.
+- **Multiple languages.** New **Article languages** setting (comma-separated ISO codes, up to 6, default `id,en`). A normal run creates every target language. Prompt 1.3 builds the output schema from the language list.
+- **Uniform badges in every list**: video status labels with consistent colors (Published, Scheduled, Draft, Failed, and so on), an AI mode badge, a transcript badge, log level badges (Info, Warning, Error), and a **language badge per article** (green published, blue scheduled, yellow draft, dashed not created yet) that can be clicked to edit.
+- Migration `2026_12_02_000005_add_posts_json`: the `posts_json` column (language => post ID), filled from existing data. The `post_id_id` and `post_id_en` columns stay in sync.
+- Automated tests for the language list, the multi-language parser, and the dynamic prompt (97 assertions in total).
 
 ### Changed
-- Versi plugin 0.4.0 menjadi 0.5.0, versi prompt 1.2 menjadi 1.3.
-- Kolom Artikel di daftar video menampilkan semua bahasa target, termasuk yang belum ada. "Tarik ke draft" dan "Perbaiki bahasa (Polylang)" berlaku untuk semua bahasa video tersebut. Periksa Polylang memeriksa semua bahasa target.
-- Hreflang manual memakai meta `_shortsmith_alts` (mendukung lebih dari dua bahasa). Data lama tetap terbaca.
-- Pengaturan "Kode bahasa artikel Indonesia/Inggris" diganti nama menjadi "Slug Polylang untuk ..." dan hanya perlu diubah jika slug di Polylang berbeda; bila tidak cocok, bahasa dicocokkan otomatis lewat locale.
-- Quality gate tidak memeriksa kecocokan bahasa untuk bahasa selain Indonesia dan Inggris (belum ada daftar kata umum untuk bahasa lain).
+- Plugin version 0.4.0 to 0.5.0, prompt version 1.2 to 1.3.
+- The Articles column in the video list shows every target language, including missing ones. "Move to draft" and "Fix language (Polylang)" apply to every language of the video. Check Polylang checks every target language.
+- Manual hreflang uses the `_shortsmith_alts` meta (supports more than two languages). Older data can still be read.
+- The "Indonesian/English article language code" settings were renamed to "Polylang slug for ..." and only need to be changed when the slug in Polylang differs; if it does not match, the language is matched by locale automatically.
+- The quality gate does not check the content language for languages other than Indonesian and English (there is no common word list for other languages yet).
 
 ## [0.4.0] - 2026-12-02
 
 ### Added
-- **Alur transkrip dulu.** Pipeline kini berjalan eksplisit dalam tiga langkah dan progresnya tampil di kartu Job: `[1/3]` ambil transkrip (Supadata) dan simpan, `[2/3]` AI menulis artikel dari transkrip (atau artikel langsung dari transkrip bila tanpa AI), `[3/3]` quality gate dan terbit. Jika Supadata dikonfigurasi, transkrip **wajib** ada sebelum AI berjalan. Bila gagal diambil, video berstatus `needs_transcript` dan email dikirim, AI tidak berjalan tanpa transkrip.
-- **Struktur heading dan panjang artikel.** Prompt 1.2 mewajibkan paragraf pembuka tanpa heading, 3-5 bagian `<h2>` deskriptif (tidak ganda, maks 70 karakter), `<h3>` hanya di dalam bagian, penutup berupa kesimpulan, dan panjang minimum dibagi merata ke tiap bagian. Transkrip dijadikan sumber utama.
-- **Quality gate struktur** (mode AI): tidak boleh ada `<h1>`, minimal 3 `<h2>` (2 jika standar panjang di bawah 200 kata), tidak ada `<h3>` sebelum `<h2>`, heading unik, tidak kosong, dan maks 100 karakter.
-- **Penulisan ulang otomatis kini mencakup semua masalah gate** (panjang, heading, FAQ, bahasa), dengan daftar masalah sebagai catatan perbaikan untuk AI.
-- Opsi **Lampirkan video ke Gemini** (selain transkrip). Matikan untuk menghemat token.
-- **Integrasi Polylang yang diperkuat**: kode bahasa di pengaturan dicocokkan dengan bahasa Polylang yang benar-benar ada (lewat slug atau locale, mis. `en` cocok dengan `en_US`), diperiksa sebelum post dibuat, dan bahasa tiap post diverifikasi setelah diatur. Kategori, tag, dan thumbnail dibuat per bahasa. Masalah apa pun dikirim ke email.
-- Tombol **Periksa Polylang** dan **Perbaiki bahasa artikel yang sudah terbit** (semua video, atau per video dari daftar) untuk memperbaiki artikel yang sudah terlanjur dibuat.
-- Tes otomatis untuk struktur heading dan pencocokan bahasa Polylang (total 75 asersi).
+- **Transcript first.** The pipeline now runs in three explicit steps, with progress on the Job card: `[1/3]` fetch the transcript (Supadata) and store it, `[2/3]` the AI writes the article from the transcript (or the article comes straight from the transcript without AI), `[3/3]` quality gate and publishing. When Supadata is configured, the transcript **must** exist before the AI runs. If it cannot be fetched, the video gets the `needs_transcript` status and an email is sent; the AI does not run without a transcript.
+- **Heading structure and article length.** Prompt 1.2 requires an opening paragraph without a heading, 3-5 descriptive `<h2>` sections (no duplicates, up to 70 characters), `<h3>` only inside a section, a conclusion at the end, and the minimum length spread evenly over the sections. The transcript is the main source.
+- **Structure quality gate** (AI mode): no `<h1>`, at least 3 `<h2>` (2 when the minimum length is below 200 words), no `<h3>` before an `<h2>`, and headings that are unique, not empty, and at most 100 characters.
+- **The automatic rewrite now covers every gate problem** (length, headings, FAQ, language), with the list of problems as notes for the AI.
+- **Attach video to Gemini** option (in addition to the transcript). Turn it off to save tokens.
+- **Stronger Polylang integration**: the language codes in the settings are matched with the languages that really exist in Polylang (by slug or locale, e.g. `en` matches `en_US`), checked before a post is created, and the language of each post is verified after it is set. Categories, tags, and thumbnails are created per language. Any problem is emailed.
+- **Check Polylang** and **Fix language of existing articles** buttons (all videos, or per video from the list) to fix articles that were already created.
+- Automated tests for the heading structure and Polylang language matching (75 assertions in total).
 
 ### Changed
-- Versi plugin 0.3.0 menjadi 0.4.0. Tidak ada migrasi database baru.
-- **Tabel Video dan Log didesain ulang**: kolom berukuran tetap, header lengket, thumbnail, status dan catatan dalam satu sel, aksi tersusun rapi, serta baris detail untuk transkrip dan hasil dry-run.
-- Filter video kini diproses di server (tautan, 20 video per halaman) dengan pager. Log mendapat filter level dengan hitungan, pencarian (pesan, event, ID video), 50 baris per halaman, dan detail konteks yang bisa dibuka.
+- Plugin version 0.3.0 to 0.4.0. No new database migrations.
+- **Redesigned Videos and Log tables**: fixed column widths, sticky headers, thumbnails, status and notes in one cell, tidy actions, and a detail row for the transcript and dry-run result.
+- Video filters now run on the server (links, 20 videos per page) with a pager. The log has a level filter with counts, search (message, event, video ID), 50 rows per page, and context details that can be opened.
 
 ### Fixed
-- **Artikel Inggris tidak muncul di Polylang.** Jika kode bahasa Inggris di pengaturan tidak sama dengan slug bahasa di Polylang, post dibuat tanpa bahasa dan tidak tampil di front-end. Sekarang kode dicocokkan otomatis, dicek sebelum membuat post, dan diverifikasi sesudahnya. Kategori dan tag juga tidak lagi dipasang lintas bahasa.
+- **English articles did not show in Polylang.** When the English language code in the settings differed from the language slug in Polylang, the post was created without a language and did not show on the site. The code is now matched automatically, checked before the post is created, and verified afterwards. Categories and tags are also no longer assigned across languages.
 
 ## [0.3.0] - 2026-12-01
 
 ### Added
-- Integrasi **Supadata REST API** untuk mengubah video YouTube menjadi teks. Transkrip diambil otomatis saat video diproses, **disimpan di database** (sekali per video, hemat kredit), lalu dipakai AI atau diterbitkan langsung. Mendukung respons langsung (200) dan job asinkron (202, di-poll sampai selesai). Tab baru **Transkrip (Supadata)** dengan mode `auto`/`native`/`generate` dan bahasa pilihan, tombol **Tes Supadata**, dan tombol **Ambil transkrip** per video.
-- Opsi **Aktifkan AI**. Jika dimatikan, artikel dibuat langsung dari transkrip tanpa AI: satu artikel dalam bahasa video, tanpa FAQ, tanpa terjemahan.
-- **Daftar video bisa langsung diproses**: tiap video punya tombol "Buat artikel (AI)", "Buat artikel tanpa AI", dan "Dry-run", dengan progres tampil di kartu Job. Transkrip bisa dilihat dan diedit per video.
-- **Standar panjang minimum**: prompt meminta minimal N kata (default 200), dan jika artikel hasil AI masih kurang, AI diminta menulis ulang sekali secara otomatis sebelum quality gate.
-- Migrasi `2026_12_01_000004_add_transcript_and_ai_mode`: kolom `transcript_lang`, `transcript_source`, `transcript_at`, dan `ai_mode`.
-- Filter status di daftar video (Menunggu, Terbit, Terjadwal, Draft, Bermasalah, Dilewati) dan thumbnail video.
-- Tes otomatis untuk Supadata dan artikel tanpa AI (total 61 asersi).
+- **Supadata REST API** integration to turn YouTube videos into text. The transcript is fetched automatically when a video is processed, **stored in the database** (once per video, saves credits), then used by the AI or published directly. Supports direct responses (200) and asynchronous jobs (202, polled until done). New **Transcript (Supadata)** tab with `auto`/`native`/`generate` modes and a preferred language, a **Test Supadata** button, and a **Fetch transcript** button per video.
+- **Enable AI** option. When it is off, the article is created straight from the transcript without AI: one article in the language of the video, no FAQ, no translations.
+- **Videos can be processed straight from the list**: each video has "Create article (AI)", "Create article without AI", and "Dry-run" buttons, with progress on the Job card. The transcript of each video can be viewed and edited.
+- **Minimum length standard**: the prompt asks for at least N words (default 200), and if the AI article is still too short, the AI is asked to rewrite it once automatically before the quality gate.
+- Migration `2026_12_01_000004_add_transcript_and_ai_mode`: the `transcript_lang`, `transcript_source`, `transcript_at`, and `ai_mode` columns.
+- Status filters in the video list (Waiting, Published, Scheduled, Draft, Problems, Skipped) and video thumbnails.
+- Automated tests for Supadata and articles without AI (61 assertions in total).
 
 ### Changed
-- Tampilan admin kini **fullwidth**. Daftar video didesain ulang: thumbnail, judul, status, chip transkrip/AI, artikel, biaya, dan aksi tersusun rapi per baris.
-- Tombol **Lihat** pada key (YouTube, AI, Supadata, SMTP) kini benar-benar menampilkan nilai tersimpan. Nilai diambil dari server saat diminta (tidak pernah dicetak di HTML halaman), dan chip menampilkan versi samar, mis. `AIza…x9f2`.
-- Mode OpenAI-compatible tidak lagi bergantung pada transkrip manual: transkrip otomatis dari Supadata, tempel manual tetap tersedia sebagai cadangan. Gemini kini menerima video dan transkrip sekaligus.
-- Default standar panjang minimum 120 menjadi 200 kata. Versi prompt 1.0 menjadi 1.1.
-- Tombol "Proses ulang" digantikan tombol proses langsung di daftar video. Menyimpan transkrip manual tidak lagi otomatis memproses video.
-- Publisher mendukung satu artikel (mode tanpa AI) maupun dua artikel (ID + EN).
-- Daftar plugin tidak lagi menampilkan "Dibuat oleh rdp77" (kredit tetap ada di header plugin dan footer admin).
-- Bagian `[Unreleased]` dihapus dari changelog; perubahan dicatat langsung per rilis.
+- The admin pages are now **full width**. The video list was redesigned: thumbnail, title, status, transcript/AI chips, articles, cost, and actions in tidy rows.
+- The **Show** button on keys (YouTube, AI, Supadata, SMTP) now really shows the saved value. The value is fetched from the server on request (never printed in the page HTML), and a chip shows a masked version, e.g. `AIza…x9f2`.
+- OpenAI-compatible mode no longer depends on manual transcripts: they come from Supadata automatically, and pasting one manually stays available as a fallback. Gemini now receives both the video and the transcript.
+- The default minimum length went from 120 to 200 words. Prompt version 1.0 to 1.1.
+- The "Reprocess" button was replaced by the process buttons in the video list. Saving a manual transcript no longer processes the video automatically.
+- The publisher supports one article (no-AI mode) as well as two articles (ID + EN).
+- The plugin list no longer shows "Made by rdp77" (the credit stays in the plugin header and admin footer).
+- The `[Unreleased]` section was removed from the changelog; changes are recorded per release.
 
 ### Fixed
-- Tombol Lihat/Sembunyi pada kolom key tidak menampilkan apa pun karena nilai tersimpan tidak pernah dimasukkan ke input.
+- The Show/Hide button on key fields showed nothing because the saved value was never put into the input.
 
 ## [0.2.0] - 2026-12-01
 
 ### Added
-- Halaman **Pengaturan** baru: tab (YouTube, AI, Jadwal, Notifikasi, Retensi), kartu, toggle, tombol lihat/sembunyi untuk key, field yang menyesuaikan provider dan SMTP, serta bar simpan yang selalu terlihat.
-- **Tes koneksi AI**: pesan singkat ke provider untuk memastikan key, model, dan endpoint bekerja (model, balasan, latensi, token).
-- **Tes dengan video** (Gemini): membuat artikel ID + EN dari satu video sungguhan dan menampilkan hasil serta quality gate, tanpa menyimpan apa pun. Kosongkan ID video untuk memakai video terbaru.
-- **Tes YouTube** (feed RSS, API key, durasi, penanda Shorts) dan **tes email** (SMTP). Semua tes memakai nilai yang sedang ada di form, jadi tidak perlu menyimpan dulu.
-- **Job**: tombol "Proses sekarang" dan "Dry-run sekarang" (memproses hari ini juga tanpa menunggu jadwal mingguan) dengan status, bar progres, dan log langsung. Jika WP-Cron tidak mengambil job dalam 20 detik, muncul tombol "Jalankan langsung di halaman ini".
-- Halaman **Changelog** di admin, tombol "Lihat changelog", dan tautan Changelog serta Pengaturan di daftar plugin.
-- Kredit pembuat: **rdp77** ([ravidwiputra.web.id](https://ravidwiputra.web.id)) di header plugin, footer admin, daftar plugin, dan README.
-- Tes otomatis untuk renderer changelog (total 46 asersi).
+- New **Settings** page: tabs (YouTube, AI, Schedule, Notifications, Retention), cards, toggles, show/hide buttons for keys, fields that adapt to the provider and SMTP, and a save bar that is always visible.
+- **AI connection test**: a short message to the provider to confirm that the key, model, and endpoint work (model, reply, latency, tokens).
+- **Test with a video** (Gemini): creates an ID + EN article from one real video and shows the result and quality gate, without saving anything. Leave the video ID empty to use the latest video.
+- **YouTube test** (RSS feed, API key, duration, Shorts marker) and **email test** (SMTP). Every test uses the values currently in the form, so there is no need to save first.
+- **Job**: "Process now" and "Dry-run now" buttons (process today without waiting for the weekly schedule) with status, a progress bar, and a live log. If WP-Cron does not pick up the job within 20 seconds, a "Run directly on this page" button appears.
+- **Changelog** page in the admin, a "View changelog" button, and Changelog and Settings links in the plugin list.
+- Author credit: **rdp77** ([ravidwiputra.web.id](https://ravidwiputra.web.id)) in the plugin header, admin footer, plugin list, and README.
+- Automated tests for the changelog renderer (46 assertions in total).
 
 ### Changed
-- Versi plugin 0.1.0 menjadi 0.2.0. Tidak ada migrasi database baru.
-- Antarmuka `Provider` mendapat method `ping()`.
-- Tombol email tes dipindah dari admin-post ke AJAX dan memakai nilai form. Filter alamat pengirim kini selalu terpasang dan memeriksa pengaturan saat email dikirim.
-- Tombol "Proses ulang" hanya tampil untuk video yang belum punya artikel (failed, needs_transcript, dryrun, duplicate, skipped).
+- Plugin version 0.1.0 to 0.2.0. No new database migrations.
+- The `Provider` interface has a new `ping()` method.
+- The test email button moved from admin-post to AJAX and uses the form values. The sender address filter is now always attached and checks the settings when an email is sent.
+- The "Reprocess" button only shows for videos without an article (failed, needs_transcript, dryrun, duplicate, skipped).
 
 ## [0.1.0] - 2026-11-30
 
-Rilis pertama, mengacu pada PRD v0.3.
+First release, based on PRD v0.3.
 
 ### Added
-- Pipeline mingguan: RSS channel YouTube, filter Shorts (≤ 180 detik, via `videos.list` dengan API key), generate artikel Indonesia dan Inggris dari satu sumber, quality gate, lalu terbit otomatis.
-- Provider AI dengan antarmuka tunggal: **Gemini** (membaca URL video langsung) dan **OpenAI-compatible** (`/chat/completions`, input transkrip).
-- Output terstruktur per bahasa: judul, slug, meta description, ringkasan, isi 200-400 kata, 3-5 FAQ, tag. Prompt berversi (`Prompt::VERSION`), isi video diperlakukan sebagai data (mitigasi prompt injection), output disanitasi dengan `wp_kses_post`.
-- FAQ tampil sebagai blok di akhir artikel dan sebagai schema `FAQPage` (JSON-LD). Disisipkan lewat filter Yoast SEO dan Rank Math bila aktif, atau dicetak lewat `wp_head`.
-- Deteksi duplikasi tiga lapis: video ID di tabel plugin, post meta `_shortsmith_video_id`, dan kemiripan judul/slug hasil generate.
-- Quality gate: panjang minimal, jumlah FAQ, bahasa isi, meta description, penolakan model/placeholder. Gagal gate berarti artikel dibuat sebagai draft.
-- Antrean publish bertahap (maks N video per hari, sisanya berstatus terjadwal) dan jeda terbit opsional.
-- Featured image dari thumbnail YouTube (diunduh ke media library), embed facade `youtube-nocookie`, catatan "dibuat dengan bantuan AI" (bisa dimatikan).
-- Notifikasi error langsung lewat email dengan SMTP yang bisa diatur dan tombol email tes. Error identik dalam 1 jam digabung menjadi satu email dengan hitungan.
-- Pemeriksaan video terbit tiap run: video dihapus/private atau judul berubah ditandai di log dan dinotifikasi, artikel dibiarkan.
-- Heartbeat URL opsional untuk monitor eksternal, banner admin jika cron tidak berjalan lebih dari 8 hari.
-- Cron pembersihan harian: data berat (payload, transkrip) dan log lama dihapus saat melebihi batas baris/umur, baris minimal tetap disimpan agar deteksi duplikasi tidak rusak.
-- Halaman admin: Video (status, artikel, token, biaya, aksi), Pengaturan, Log. Mode dry-run, proses ulang, tarik ke draft, tempel transkrip manual.
-- Perintah WP-CLI: `wp shortsmith run|migrate|status|cleanup`.
-- Penyimpanan API key dan password SMTP terenkripsi (sodium secretbox).
-- Sistem migrasi database berurutan (`/migrations`), dengan `up` dan `down`:
+- Weekly pipeline: YouTube channel RSS, Shorts filter (≤ 180 seconds, through `videos.list` with an API key), Indonesian and English articles generated from one source, quality gate, then automatic publishing.
+- AI providers behind a single interface: **Gemini** (reads the video URL directly) and **OpenAI-compatible** (`/chat/completions`, transcript input).
+- Structured output per language: title, slug, meta description, summary, 200-400 words of content, 3-5 FAQs, tags. Versioned prompt (`Prompt::VERSION`), video content treated as data (prompt injection mitigation), output sanitized with `wp_kses_post`.
+- The FAQ shows as a block at the end of the article and as `FAQPage` schema (JSON-LD). It is injected through the Yoast SEO and Rank Math filters when active, or printed through `wp_head`.
+- Three layers of duplicate detection: video ID in the plugin table, the `_shortsmith_video_id` post meta, and similarity of the generated title/slug.
+- Quality gate: minimum length, number of FAQs, content language, meta description, model refusals/placeholders. Failing the gate means the article is created as a draft.
+- Gradual publish queue (at most N videos per day, the rest is scheduled) and an optional publish delay.
+- Featured image from the YouTube thumbnail (downloaded to the media library), a `youtube-nocookie` facade embed, and a "created with the help of AI" note (can be turned off).
+- Immediate error notifications by email with configurable SMTP and a test email button. Identical errors within 1 hour are merged into one email with a count.
+- Check of published videos in every run: deleted/private videos or changed titles are flagged in the log and notified, the articles are left as they are.
+- Optional heartbeat URL for an external monitor, and an admin banner when cron has not run for more than 8 days.
+- Daily cleanup cron: heavy data (payload, transcript) and old logs are deleted when they exceed the row/age limit, and minimal rows are kept so duplicate detection keeps working.
+- Admin pages: Videos (status, articles, tokens, cost, actions), Settings, Log. Dry-run mode, reprocess, move to draft, paste a manual transcript.
+- WP-CLI commands: `wp shortsmith run|migrate|status|cleanup`.
+- Encrypted storage of API keys and the SMTP password (sodium secretbox).
+- Sequential database migrations (`/migrations`) with `up` and `down`:
   - `2026_11_30_000001_create_videos_table`
   - `2026_11_30_000002_create_logs_table`
   - `2026_11_30_000003_add_prune_marker_and_status_index`
-- Opsi hapus semua data saat uninstall (default: dipertahankan). Artikel tidak pernah dihapus.
-- Test logika murni: `php tests/run.php` (39 asersi).
+- Option to delete all data on uninstall (default: kept). Articles are never deleted.
+- Pure logic tests: `php tests/run.php` (39 assertions).
 
-### Deviations dari PRD
-- Penjadwalan memakai **WP-Cron single event** yang dijadwalkan ulang setelah tiap run, bukan Action Scheduler (menghindari bundling library). Disarankan `DISABLE_WP_CRON` plus cron server.
-- Multibahasa: **Polylang** dan **hreflang manual**. WPML belum didukung.
-- Test berupa runner PHP biasa, bukan PHPUnit.
-- Tidak ada deteksi "video tanpa ucapan" (semua Shorts diasumsikan berisi ucapan).
+### Deviations from the PRD
+- Scheduling uses a **WP-Cron single event** that is rescheduled after every run, not Action Scheduler (avoids bundling a library). `DISABLE_WP_CRON` plus a server cron is recommended.
+- Multiple languages: **Polylang** and **manual hreflang**. WPML is not supported yet.
+- Tests are a plain PHP runner, not PHPUnit.
+- There is no "video without speech" detection (every Short is assumed to contain speech).
 
 ### Known limitations
-- Belum diuji pada instalasi WordPress sungguhan, YouTube Data API, maupun Gemini. Jalankan dry-run pada 5-10 Shorts sebelum mengaktifkan auto-publish.
-- Integrasi schema dengan Yoast dan Rank Math belum diuji.
-- Mode OpenAI-compatible hanya menerima transkrip yang ditempel manual (belum ada sumber transkrip otomatis).
-- Hasil dry-run tidak bisa diterbitkan langsung; video harus diproses ulang (memanggil AI lagi).
-- Video yang gagal diproses dicoba ulang otomatis maksimal 3 kali, setelah itu harus diproses ulang manual.
-- Antarmuka hanya Bahasa Indonesia (belum memakai fungsi i18n).
-- Model default `gemini-flash-latest` adalah alias; ganti ke nama model tetap bila ingin hasil yang stabil.
+- Not tested yet on a real WordPress install, the YouTube Data API, or Gemini. Run a dry-run on 5-10 Shorts before enabling auto-publish.
+- The schema integration with Yoast and Rank Math has not been tested yet.
+- OpenAI-compatible mode only accepts manually pasted transcripts (there is no automatic transcript source yet).
+- Dry-run results cannot be published directly; the video has to be processed again (calls the AI again).
+- Videos that fail are retried automatically up to 3 times, after that they have to be reprocessed manually.
+- The interface is in Indonesian only (it does not use i18n functions yet).
+- The default model `gemini-flash-latest` is an alias; use a fixed model name for stable results.

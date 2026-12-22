@@ -85,10 +85,10 @@ $flat_id = '<p>' . str_repeat( 'Kamu bisa menggunakan fitur ini untuk membuat ap
 $long_id = '<p>Pembuka singkat.</p><h2>Langkah pertama</h2>' . $para . '<h2>Konfigurasi dasar</h2>' . $para . '<h2>Kesimpulan akhir</h2>' . $para;
 $art_id  = [ 'title' => 'Judul fitur aman', 'focus_keyword' => 'fitur', 'meta_description' => 'Meta', 'summary' => 'Ringkasan', 'content_html' => $long_id, 'faq' => array_fill( 0, 3, [ 'q' => 'q', 'a' => 'a' ] ) ];
 t( 'gate: good article passes', Quality_Gate::check( $art_id, 'id', 120 ), [] );
-t( 'gate: wrong language detected', (bool) array_filter( Quality_Gate::check( $art_id, 'en', 120 ), fn( $m ) => str_contains( $m, 'bahasa' ) ), true );
-t( 'gate: too short', (bool) array_filter( Quality_Gate::check( [ 'content_html' => '<p>Pendek saja.</p>' ] + $art_id, 'id', 120 ), fn( $m ) => str_contains( $m, 'kata' ) ), true );
+t( 'gate: wrong language detected', (bool) array_filter( Quality_Gate::check( $art_id, 'en', 120 ), fn( $m ) => str_contains( $m, 'wrong language' ) ), true );
+t( 'gate: too short', (bool) array_filter( Quality_Gate::check( [ 'content_html' => '<p>Pendek saja.</p>' ] + $art_id, 'id', 120 ), fn( $m ) => str_contains( $m, 'only' ) ), true );
 t( 'gate: fewer than 3 FAQs', (bool) array_filter( Quality_Gate::check( [ 'faq' => [] ] + $art_id, 'id', 120 ), fn( $m ) => str_contains( $m, 'FAQ' ) ), true );
-t( 'gate: model refusal', (bool) array_filter( Quality_Gate::check( [ 'summary' => 'Maaf, saya tidak dapat menonton video ini.' ] + $art_id, 'id', 120 ), fn( $m ) => str_contains( $m, 'penolakan' ) ), true );
+t( 'gate: model refusal', (bool) array_filter( Quality_Gate::check( [ 'summary' => 'Maaf, saya tidak dapat menonton video ini.' ] + $art_id, 'id', 120 ), fn( $m ) => str_contains( $m, 'refusal' ) ), true );
 t( 'gate: word count ignores tags', Quality_Gate::word_count( Quality_Gate::plain( '<p>satu</p><p>dua</p>' ) ), 2 );
 
 // ---- Schema (FAQ)
@@ -158,13 +158,13 @@ t( 'plain: no FAQ fails gate when require_faq=true', (bool) array_filter( Qualit
 // ---- Quality_Gate::structure (heading)
 $good_html = '<p>Intro.</p><h2>Langkah awal</h2><p>a</p><h3>Detail</h3><p>b</p><h2>Konfigurasi server</h2><p>c</p><h2>Kesimpulan</h2><p>d</p>';
 t( 'heading: good structure has no issues', Quality_Gate::structure( $good_html, 3 ), [] );
-t( 'heading: fewer than minimum H2', (bool) array_filter( Quality_Gate::structure( '<p>x</p><h2>Satu</h2><p>y</p>', 3 ), fn( $m ) => str_contains( $m, 'hanya 1 <h2>' ) ), true );
+t( 'heading: fewer than minimum H2', (bool) array_filter( Quality_Gate::structure( '<p>x</p><h2>Satu</h2><p>y</p>', 3 ), fn( $m ) => str_contains( $m, 'only 1 <h2>' ) ), true );
 t( 'heading: H1 forbidden', (bool) array_filter( Quality_Gate::structure( '<h1>Judul</h1><h2>A</h2><h2>B</h2><h2>C</h2>', 3 ), fn( $m ) => str_contains( $m, '<h1>' ) ), true );
-t( 'heading: H3 before H2', (bool) array_filter( Quality_Gate::structure( '<h3>Dulu</h3><h2>A</h2><h2>B</h2><h2>C</h2>', 3 ), fn( $m ) => str_contains( $m, 'sebelum' ) ), true );
-t( 'heading: duplicate detected', (bool) array_filter( Quality_Gate::structure( '<h2>Sama</h2><h2>sama</h2><h2>Lain</h2>', 3 ), fn( $m ) => str_contains( $m, 'ganda' ) ), true );
-t( 'heading: empty detected', (bool) array_filter( Quality_Gate::structure( '<h2> </h2><h2>A</h2><h2>B</h2><h2>C</h2>', 3 ), fn( $m ) => str_contains( $m, 'kosong' ) ), true );
-t( 'gate: strict flags heading structure', (bool) array_filter( Quality_Gate::check( [ 'content_html' => $flat_id ] + $art_id, 'id', 120, true ), fn( $m ) => str_contains( $m, 'struktur' ) ), true );
-t( 'gate: non-strict skips heading check', (bool) array_filter( Quality_Gate::check( [ 'content_html' => $flat_id ] + $art_id, 'id', 120, false ), fn( $m ) => str_contains( $m, 'struktur' ) ), false );
+t( 'heading: H3 before H2', (bool) array_filter( Quality_Gate::structure( '<h3>Dulu</h3><h2>A</h2><h2>B</h2><h2>C</h2>', 3 ), fn( $m ) => str_contains( $m, 'before' ) ), true );
+t( 'heading: duplicate detected', (bool) array_filter( Quality_Gate::structure( '<h2>Sama</h2><h2>sama</h2><h2>Lain</h2>', 3 ), fn( $m ) => str_contains( $m, 'duplicate' ) ), true );
+t( 'heading: empty detected', (bool) array_filter( Quality_Gate::structure( '<h2> </h2><h2>A</h2><h2>B</h2><h2>C</h2>', 3 ), fn( $m ) => str_contains( $m, 'empty heading' ) ), true );
+t( 'gate: strict flags heading structure', (bool) array_filter( Quality_Gate::check( [ 'content_html' => $flat_id ] + $art_id, 'id', 120, true ), fn( $m ) => str_contains( $m, 'structure' ) ), true );
+t( 'gate: non-strict skips heading check', (bool) array_filter( Quality_Gate::check( [ 'content_html' => $flat_id ] + $art_id, 'id', 120, false ), fn( $m ) => str_contains( $m, 'structure' ) ), false );
 
 // ---- Polylang_Bridge::resolve_in
 $pll = [
@@ -189,7 +189,7 @@ t( 'languages: post ID 0 counts as missing', Languages::missing( [ 'id', 'en' ],
 t( 'languages: posts_map from posts_json', Languages::posts_map( [ 'posts_json' => '{"id":5,"en":6,"ms":0}' ] ), [ 'id' => 5, 'en' => 6 ] );
 t( 'languages: posts_map from legacy columns', Languages::posts_map( [ 'post_id_id' => 5, 'post_id_en' => 0 ] ), [ 'id' => 5 ] );
 t( 'languages: posts_map empty', Languages::posts_map( [] ), [] );
-t( 'languages: name', [ Languages::name( 'id' ), Languages::name( 'xx' ) ], [ 'Bahasa Indonesia', 'XX' ] );
+t( 'languages: name', [ Languages::name( 'id' ), Languages::name( 'xx' ) ], [ 'Indonesian', 'XX' ] );
 
 // ---- Output_Parser multiple languages
 $three = json_encode( [ 'id' => $good, 'en' => $good, 'ms' => $good ] );
@@ -200,7 +200,7 @@ t( 'parser: only requested languages', array_keys( Output_Parser::parse( $three,
 // ---- Dynamic prompt
 $sys = Prompt::system( [ 'id', 'en', 'ms' ] );
 t( 'prompt: schema includes every language', str_contains( $sys, '"ms":{"title"' ) && str_contains( $sys, '"id":{"title"' ), true );
-t( 'prompt: language name mentioned', str_contains( $sys, 'Bahasa Melayu' ), true );
+t( 'prompt: language name mentioned', str_contains( $sys, 'Malay' ), true );
 t( 'prompt: placeholders replaced', preg_match( '/\{(MIN|MAX|TASK|SCHEMA)\}/', $sys ), 0 );
 t( 'prompt: heading structure rule present', str_contains( $sys, '<h2>' ) && str_contains( $sys, 'TANPA heading' ), true );
 t( 'prompt: complete-languages mode', str_contains( Prompt::system( [ 'en' ], true ), 'adaptasi alami' ), true );
@@ -267,8 +267,8 @@ t( 'labels: localized and English fallback', [ Languages::label( 'ja', 'faq' ), 
 t( 'seo: keyword in title and intro passes', Quality_Gate::keyword( 'Laravel Queue', 'Cara Pakai Laravel Queue', 'Laravel queue membantu menjalankan job.' ), [] );
 t( 'seo: missing keyword reported twice', count( Quality_Gate::keyword( 'Laravel Queue', 'Judul lain', 'Isi lain.' ) ), 2 );
 t( 'seo: punctuation ignored', Quality_Gate::keyword( 'laravel-12', 'Fitur Laravel 12', 'Di Laravel 12 ada fitur baru.' ), [] );
-t( 'seo: empty keyword fails', Quality_Gate::keyword( '', 'T', 'x' ), [ 'focus keyword kosong' ] );
-t( 'heading: body must open with a paragraph', (bool) array_filter( Quality_Gate::structure( '<h2>A</h2><p>x</p><h2>B</h2><h2>C</h2>', 3 ), fn( $m ) => str_contains( $m, 'paragraf pembuka' ) ), true );
+t( 'seo: empty keyword fails', Quality_Gate::keyword( '', 'T', 'x' ), [ 'focus keyword is empty' ] );
+t( 'heading: body must open with a paragraph', (bool) array_filter( Quality_Gate::structure( '<h2>A</h2><p>x</p><h2>B</h2><h2>C</h2>', 3 ), fn( $m ) => str_contains( $m, 'opening paragraph' ) ), true );
 t( 'heading: h4 rejected', (bool) array_filter( Quality_Gate::structure( '<p>x</p><h2>A</h2><h4>Z</h4><h2>B</h2><h2>C</h2>', 3 ), fn( $m ) => str_contains( $m, '<h4>' ) ), true );
 t( 'gate: strict mode needs focus keyword', (bool) array_filter( Quality_Gate::check( [ 'focus_keyword' => '' ] + $art_id, 'id', 120 ), fn( $m ) => str_contains( $m, 'focus keyword' ) ), true );
 t( 'gate: plain mode ignores focus keyword', Quality_Gate::check( [ 'focus_keyword' => '', 'faq' => [] ] + $art_id, 'id', 120, false ), [] );
@@ -293,11 +293,11 @@ t( 'primary: first target otherwise', Pipeline::primary( 'ja', [ 'id', 'en' ] ),
 t( 'primary first: order', Pipeline::primary_first( 'en', [ 'id', 'en', 'ms' ] ), [ 'en', 'id', 'ms' ] );
 
 // ---- v0.15.1: failed languages note and broken JSON reason
-$note_dry  = Pipeline::failed_languages_note( [ 'en' => 'Rusak' ], true );
-$note_live = Pipeline::failed_languages_note( [ 'en' => 'Rusak' ], false );
+$note_dry  = Pipeline::failed_languages_note( [ 'en' => 'Broken' ], true );
+$note_live = Pipeline::failed_languages_note( [ 'en' => 'Broken' ], false );
 t( 'failed languages: none = no note', Pipeline::failed_languages_note( [], true ), '' );
-t( 'failed languages: dry-run never points to the button that needs an article', str_contains( $note_dry, 'EN (Rusak)' ) && ! str_contains( $note_dry, 'Buat bahasa yang belum ada' ) && str_contains( $note_dry, 'Buat artikel (AI)' ), true );
-t( 'failed languages: published points to the button', str_contains( $note_live, 'EN (Rusak)' ) && str_contains( $note_live, 'Buat bahasa yang belum ada' ), true );
+t( 'failed languages: dry-run never points to the button that needs an article', str_contains( $note_dry, 'EN (Broken)' ) && ! str_contains( $note_dry, 'Create missing languages' ) && str_contains( $note_dry, 'Create article (AI)' ), true );
+t( 'failed languages: published points to the button', str_contains( $note_live, 'EN (Broken)' ) && str_contains( $note_live, 'Create missing languages' ), true );
 $reason = '';
 try {
 	Output_Parser::parse( "{\"en\":{\"title\":\"a\nb\"}}", [ 'en' ] );
@@ -307,7 +307,7 @@ try {
 t( 'parser: broken JSON names the reason', str_contains( $reason, 'Control character error' ), true );
 
 // ---- v0.12: article title must differ from the video title
-$title_issue = fn( string $title, string $source, bool $strict = true ) => (bool) array_filter( Quality_Gate::check( [ 'title' => $title ] + $art_id, 'id', 120, $strict, $source ), fn( $m ) => str_contains( $m, 'judul video' ) );
+$title_issue = fn( string $title, string $source, bool $strict = true ) => (bool) array_filter( Quality_Gate::check( [ 'title' => $title ] + $art_id, 'id', 120, $strict, $source ), fn( $m ) => str_contains( $m, 'video title' ) );
 t( 'title: exact copy flagged', $title_issue( 'Judul fitur aman', 'Judul fitur aman' ), true );
 t( 'title: case, punctuation, emoji, and hashtags do not hide a copy', $title_issue( 'Judul Fitur Aman', 'JUDUL fitur aman!! 🔥 #shorts #laravel' ), true );
 t( 'title: small edit flagged', $title_issue( 'Cara upload foto base64 di Flutter', 'Cara upload foto base64 di Flutter 2' ), true );
@@ -334,10 +334,10 @@ t( 'post sync: drafts, trash, and deleted posts', Shortsmith\Post_Sync::video_st
 
 // ---- Jobs::label
 $label = fn( array $job ) => Shortsmith\Jobs::label( $job + Shortsmith\Jobs::DEFAULTS );
-t( 'job label: general run', $label( [] ), 'Proses video' );
-t( 'job label: refresh all', $label( [ 'kind' => 'refresh' ] ), 'Perbarui artikel lama' );
-t( 'job label: one video without AI', $label( [ 'video_id' => 'abc', 'mode' => 'plain', 'title' => 'Tips' ] ), 'Buat artikel tanpa AI: Tips' );
-t( 'job label: video without a title', $label( [ 'kind' => 'complete', 'video_id' => 'abc', 'langs' => 'en', 'title' => null ] ), 'Lengkapi bahasa (EN): abc' );
+t( 'job label: general run', $label( [] ), 'Process videos' );
+t( 'job label: refresh all', $label( [ 'kind' => 'refresh' ] ), 'Update old articles' );
+t( 'job label: one video without AI', $label( [ 'video_id' => 'abc', 'mode' => 'plain', 'title' => 'Tips' ] ), 'Create article without AI: Tips' );
+t( 'job label: video without a title', $label( [ 'kind' => 'complete', 'video_id' => 'abc', 'langs' => 'en', 'title' => null ] ), 'Complete languages (EN): abc' );
 
 // ---- Title::clean
 foreach ( [
