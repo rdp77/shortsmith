@@ -8,9 +8,9 @@ class Languages {
 	const MAX = 6;
 
 	const NAMES = [
-		'id' => 'Bahasa Indonesia',
+		'id' => 'Indonesian',
 		'en' => 'English',
-		'ms' => 'Bahasa Melayu',
+		'ms' => 'Malay',
 		'ar' => 'Arabic',
 		'zh' => 'Chinese',
 		'ja' => 'Japanese',

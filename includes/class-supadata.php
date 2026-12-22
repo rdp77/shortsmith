@@ -15,7 +15,7 @@ class Supadata {
 	/** @return array{text:string,lang:string,words:int} */
 	public static function fetch( string $video_id, string $api_key, string $mode = 'auto', string $lang = '' ): array {
 		if ( '' === $api_key ) {
-			throw new \RuntimeException( 'Supadata API key belum diisi.' );
+			throw new \RuntimeException( 'The Supadata API key is not set.' );
 		}
 		if ( ! in_array( $mode, [ 'native', 'auto', 'generate' ], true ) ) {
 			$mode = 'auto';
@@ -48,10 +48,10 @@ class Supadata {
 				return ( isset( $d['result'] ) && is_array( $d['result'] ) ) ? $d['result'] : $d;
 			}
 			if ( 'failed' === $status ) {
-				throw new \RuntimeException( 'Supadata: job gagal. ' . self::error_text( $d ) );
+				throw new \RuntimeException( 'Supadata: job failed. ' . self::error_text( $d ) );
 			}
 		}
-		throw new \RuntimeException( 'Supadata: job belum selesai setelah ' . self::POLL_MAX_SECONDS . ' detik.' );
+		throw new \RuntimeException( 'Supadata: job not finished after ' . self::POLL_MAX_SECONDS . ' seconds.' );
 	}
 
 	/**
@@ -76,7 +76,7 @@ class Supadata {
 
 		$text = self::clean( (string) $content );
 		if ( '' === $text ) {
-			throw new \RuntimeException( 'Supadata: transkrip kosong (tidak ada ucapan terdeteksi).' );
+			throw new \RuntimeException( 'Supadata: the transcript is empty (no speech detected).' );
 		}
 
 		$words = preg_split( '/\s+/u', $text, -1, PREG_SPLIT_NO_EMPTY );

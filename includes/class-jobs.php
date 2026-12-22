@@ -78,18 +78,18 @@ class Jobs {
 	public static function label( array $job ): string {
 		$one = '' !== $job['video_id'];
 		if ( 'fetch' === $job['kind'] ) {
-			return 'Ambil data YouTube';
+			return 'Fetch YouTube data';
 		}
 		if ( 'refresh' === $job['kind'] ) {
-			$label = $one ? 'Perbarui artikel' : 'Perbarui artikel lama';
+			$label = $one ? 'Update article' : 'Update old articles';
 		} elseif ( 'complete' === $job['kind'] ) {
-			$label = 'Lengkapi bahasa' . ( '' !== $job['langs'] ? ' (' . strtoupper( $job['langs'] ) . ')' : '' );
+			$label = 'Complete languages' . ( '' !== $job['langs'] ? ' (' . strtoupper( $job['langs'] ) . ')' : '' );
 		} elseif ( $job['dry'] ) {
 			$label = 'Dry-run';
 		} elseif ( $one ) {
-			$label = 'plain' === $job['mode'] ? 'Buat artikel tanpa AI' : 'Buat artikel';
+			$label = 'plain' === $job['mode'] ? 'Create article without AI' : 'Create article';
 		} else {
-			$label = '' !== $job['since'] ? 'Lanjutan proses video' : 'Proses video';
+			$label = '' !== $job['since'] ? 'Process videos (continued)' : 'Process videos';
 		}
 		return $label . ( $one ? ': ' . ( ( $job['title'] ?? '' ) ?: $job['video_id'] ) : '' );
 	}
@@ -97,7 +97,7 @@ class Jobs {
 	private static function insert( array $row ): void {
 		global $wpdb;
 		if ( false === $wpdb->insert( Db::table( 'jobs' ), $row ) ) {
-			throw new \RuntimeException( 'Job gagal disimpan ke antrean: ' . ( $wpdb->last_error ?: 'error DB tidak diketahui' ) );
+			throw new \RuntimeException( 'Could not add the job to the queue: ' . ( $wpdb->last_error ?: 'unknown database error' ) );
 		}
 	}
 }

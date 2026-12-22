@@ -52,7 +52,7 @@ class Migrator {
 				$ran[] = $name;
 			} catch ( \Throwable $e ) {
 				update_option( self::OPTION_ERROR, $name . ': ' . $e->getMessage(), false );
-				Logger::error( 'migration_failed', "Migrasi {$name} gagal: " . $e->getMessage(), '', Logger::exception_context( $e, [ 'already_ran' => $ran ] ) );
+				Logger::error( 'migration_failed', "Migration {$name} failed: " . $e->getMessage(), '', Logger::exception_context( $e, [ 'already_ran' => $ran ] ) );
 				return $ran;
 			}
 		}

@@ -21,7 +21,7 @@ class Youtube {
 		libxml_use_internal_errors( $prev );
 
 		if ( false === $sx ) {
-			throw new \RuntimeException( 'RSS YouTube tidak valid.' );
+			throw new \RuntimeException( 'The YouTube RSS feed is not valid.' );
 		}
 
 		$out = [];
@@ -107,7 +107,7 @@ class Youtube {
 			return $ref;
 		}
 		if ( ! preg_match( '/^@./', $ref ) ) {
-			throw new \RuntimeException( "Channel \"{$ref}\" tidak dikenali. Pakai ID berawalan UC, @handle, atau URL channel." );
+			throw new \RuntimeException( "Channel \"{$ref}\" is not recognized. Use an ID starting with UC, an @handle, or a channel URL." );
 		}
 		$cache = (array) ( get_transient( self::HANDLES ) ?: [] );
 		if ( isset( $cache[ $ref ] ) ) {
@@ -124,7 +124,7 @@ class Youtube {
 		$data = Http::json( 'GET', $url, [], null, 20, 3, [ $api_key ] );
 		$id   = (string) ( $data['items'][0]['id'] ?? '' );
 		if ( '' === $id ) {
-			throw new \RuntimeException( "Channel {$ref} tidak ditemukan di YouTube." );
+			throw new \RuntimeException( "Channel {$ref} was not found on YouTube." );
 		}
 		set_transient( self::HANDLES, [ $ref => $id ] + $cache, MONTH_IN_SECONDS );
 		return $id;
@@ -136,7 +136,7 @@ class Youtube {
 		try {
 			return self::fetch_uploads( $id, $api_key );
 		} catch ( \Throwable $e ) {
-			Logger::warning( 'uploads_failed', "Daftar upload {$ref} lewat YouTube Data API gagal, memakai RSS (maks 15 video terbaru): " . $e->getMessage(), '', Logger::exception_context( $e ) );
+			Logger::warning( 'uploads_failed', "The upload list of {$ref} could not be read through the YouTube Data API, using RSS instead (latest 15 videos at most): " . $e->getMessage(), '', Logger::exception_context( $e ) );
 			return self::fetch_feed( $id );
 		}
 	}
@@ -145,11 +145,11 @@ class Youtube {
 	public static function fetch_feed( string $channel_id ): array {
 		$res = wp_remote_get( self::feed_url( $channel_id ), [ 'timeout' => 20 ] );
 		if ( is_wp_error( $res ) ) {
-			throw new \RuntimeException( 'Gagal mengambil RSS: ' . $res->get_error_message() );
+			throw new \RuntimeException( 'Could not fetch the RSS feed: ' . $res->get_error_message() );
 		}
 		$code = (int) wp_remote_retrieve_response_code( $res );
 		if ( 200 !== $code ) {
-			throw new \RuntimeException( "RSS YouTube mengembalikan HTTP {$code}. Periksa Channel ID." );
+			throw new \RuntimeException( "The YouTube RSS feed returned HTTP {$code}. Check the channel ID." );
 		}
 		return array_reverse( self::parse_feed( (string) wp_remote_retrieve_body( $res ) ) );
 	}
@@ -162,7 +162,7 @@ class Youtube {
 	 */
 	public static function fetch_uploads( string $channel_id, string $api_key ): array {
 		if ( 0 !== strpos( $channel_id, 'UC' ) ) {
-			throw new \RuntimeException( 'Channel ID harus diawali UC.' );
+			throw new \RuntimeException( 'The channel ID must start with UC.' );
 		}
 		$url = add_query_arg(
 			[

@@ -67,8 +67,8 @@ class Polylang_Bridge {
 		foreach ( $wanted as $key => [ $code, $iso ] ) {
 			$slug = self::resolve_in( $langs, $code, $iso );
 			if ( null === $slug ) {
-				$have = $langs ? implode( ', ', array_map( fn( $l ) => $l['slug'] . ' (' . ( $l['locale'] ?: '?' ) . ')', $langs ) ) : 'tidak ada';
-				throw new \RuntimeException( "Bahasa '{$code}' tidak ditemukan di Polylang. Bahasa yang ada: {$have}. Tambahkan bahasanya di Languages > Languages, atau samakan kode bahasa di pengaturan Shortsmith." );
+				$have = $langs ? implode( ', ', array_map( fn( $l ) => $l['slug'] . ' (' . ( $l['locale'] ?: '?' ) . ')', $langs ) ) : 'none';
+				throw new \RuntimeException( "Language '{$code}' was not found in Polylang. Available languages: {$have}. Add it under Languages > Languages, or change the language code in the Shortsmith settings to match." );
 			}
 			$out[ $key ] = $slug;
 		}
@@ -79,7 +79,7 @@ class Polylang_Bridge {
 	public static function assign( int $post_id, string $slug ): string {
 		pll_set_post_language( $post_id, $slug );
 		$got = function_exists( 'pll_get_post_language' ) ? (string) pll_get_post_language( $post_id, 'slug' ) : $slug;
-		return $got === $slug ? '' : "Bahasa post #{$post_id} gagal diatur (diharapkan {$slug}, hasil " . ( '' !== $got ? $got : 'kosong' ) . ').';
+		return $got === $slug ? '' : "The language of post #{$post_id} could not be set (expected {$slug}, got " . ( '' !== $got ? $got : 'none' ) . ').';
 	}
 
 	/** Link translations, then verify. Returns a problem message, or ''. */
@@ -93,7 +93,7 @@ class Polylang_Bridge {
 			$got   = (array) pll_get_post_translations( $first );
 			foreach ( $ids_by_slug as $slug => $id ) {
 				if ( (int) ( $got[ $slug ] ?? 0 ) !== (int) $id ) {
-					return "Terjemahan Polylang tidak terhubung dengan benar (bahasa {$slug} => post #{$id}).";
+					return "Polylang translations are not linked correctly (language {$slug} => post #{$id}).";
 				}
 			}
 		}
@@ -154,7 +154,7 @@ class Polylang_Bridge {
 
 		foreach ( $posts as $key => $pid ) {
 			$err   = self::assign( (int) $pid, $map[ $key ] );
-			$out[] = "Post #{$pid} => bahasa {$map[$key]}" . ( $err ? " GAGAL: {$err}" : ' OK' );
+			$out[] = "Post #{$pid} => language {$map[$key]}" . ( $err ? " FAILED: {$err}" : ' OK' );
 
 			$cat = self::category( (int) $s['category_id'], $map[ $key ] );
 			if ( $cat > 0 ) {
@@ -168,7 +168,7 @@ class Polylang_Bridge {
 			update_post_meta( (int) $pid, '_shortsmith_alts', wp_json_encode( $link ) );
 		}
 		$err   = self::link( $link );
-		$out[] = 'Hubungan terjemahan: ' . ( $err ?: 'OK' );
+		$out[] = 'Translation links: ' . ( $err ?: 'OK' );
 		return $out;
 	}
 }

@@ -47,7 +47,7 @@ class Notifier {
 	}
 
 	public static function on_mail_failed( $error ): void {
-		Logger::error( 'mail_failed', 'Email gagal terkirim: ' . $error->get_error_message() );
+		Logger::error( 'mail_failed', 'Email could not be sent: ' . $error->get_error_message() );
 		set_transient( 'shortsmith_mail_failed', $error->get_error_message(), DAY_IN_SECONDS );
 	}
 
@@ -64,7 +64,7 @@ class Notifier {
 	}
 
 	public static function send_test(): bool {
-		return self::send( '[Shortsmith] Email tes', "Jika email ini sampai, pengaturan notifikasi sudah benar.\n\nSitus: " . home_url() );
+		return self::send( '[Shortsmith] Test email', "If you received this email, the notification settings are correct.\n\nSite: " . home_url() );
 	}
 
 	/** Grouping key: video IDs and numbers are stripped so one shared cause is counted once. */
@@ -101,12 +101,12 @@ class Notifier {
 			$body .= 'Video : ' . Youtube::shorts_url( $video_id ) . "\n";
 		}
 		if ( $suppressed > 0 ) {
-			$body .= "Catatan: {$suppressed} kejadian identik sebelumnya digabung ke email ini.\n";
+			$body .= "Note: {$suppressed} earlier identical events were merged into this email.\n";
 		}
 		if ( $context ) {
-			$body .= "\nKonteks:\n" . wp_json_encode( $context, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES ) . "\n";
+			$body .= "\nContext:\n" . wp_json_encode( $context, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES ) . "\n";
 		}
-		$body .= "\nLog lengkap: " . admin_url( 'admin.php?page=shortsmith-logs' ) . "\nSitus: " . home_url() . "\n";
+		$body .= "\nFull log: " . admin_url( 'admin.php?page=shortsmith-logs' ) . "\nSite: " . home_url() . "\n";
 
 		self::send( "[Shortsmith][{$level}] {$event}", $body );
 	}

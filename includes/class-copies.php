@@ -27,7 +27,7 @@ class Copies {
 		if ( $from === $target || ! $wp_filesystem->exists( $main ) || ! preg_match( '/^\s*\*\s*Plugin Name:\s*Shortsmith\s*$/m', (string) $wp_filesystem->get_contents( $main ) ) ) {
 			return $source;
 		}
-		return $wp_filesystem->move( $from, $target ) ? trailingslashit( $target ) : new \WP_Error( 'shortsmith_folder', 'Folder plugin Shortsmith tidak bisa disiapkan untuk mengganti versi yang terpasang.' );
+		return $wp_filesystem->move( $from, $target ) ? trailingslashit( $target ) : new \WP_Error( 'shortsmith_folder', 'The Shortsmith plugin folder could not be prepared to replace the installed version.' );
 	}
 
 	/** Deleting a leftover copy runs its uninstall.php, which could drop the tables this copy still uses. */

@@ -14,7 +14,7 @@ return [
 		foreach ( $indexes as $table => $column ) {
 			$idx = $wpdb->get_results( $wpdb->prepare( "SHOW INDEX FROM {$table} WHERE Key_name = %s", $column ) ); // phpcs:ignore WordPress.DB.PreparedSQL
 			if ( empty( $idx ) && false === $wpdb->query( "ALTER TABLE {$table} ADD KEY {$column} ({$column})" ) ) { // phpcs:ignore WordPress.DB.PreparedSQL
-				throw new \RuntimeException( "Gagal menambah indeks {$column} di {$table}: {$wpdb->last_error}" );
+				throw new \RuntimeException( "Could not add index {$column} to {$table}: {$wpdb->last_error}" );
 			}
 		}
 	},

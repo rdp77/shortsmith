@@ -41,7 +41,7 @@ return [
 		);
 
 		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) !== $table ) {
-			throw new \RuntimeException( 'Gagal membuat tabel ' . $table );
+			throw new \RuntimeException( 'Could not create table ' . $table );
 		}
 	},
 	'down' => static function (): void {

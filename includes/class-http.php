@@ -11,7 +11,7 @@ class Http {
 	 */
 	public static function json( string $method, string $url, array $headers = [], $body = null, int $timeout = 120, int $attempts = 3, array $mask = [] ): array {
 		$host = (string) wp_parse_url( $url, PHP_URL_HOST ); // Named in error messages so it is clear which service failed.
-		$last = new \RuntimeException( "Permintaan HTTP ke {$host} gagal." );
+		$last = new \RuntimeException( "HTTP request to {$host} failed." );
 
 		for ( $i = 1; $i <= $attempts; $i++ ) {
 			$args = [
@@ -27,7 +27,7 @@ class Http {
 			$res = wp_remote_request( $url, $args );
 
 			if ( is_wp_error( $res ) ) {
-				$last = new \RuntimeException( self::mask( "Error jaringan ke {$host}: " . $res->get_error_message(), $mask ), 0 );
+				$last = new \RuntimeException( self::mask( "Network error for {$host}: " . $res->get_error_message(), $mask ), 0 );
 			} else {
 				$code = (int) wp_remote_retrieve_response_code( $res );
 				$raw  = (string) wp_remote_retrieve_body( $res );
@@ -35,7 +35,7 @@ class Http {
 				if ( $code >= 200 && $code < 300 ) {
 					$data = json_decode( $raw, true );
 					if ( ! is_array( $data ) ) {
-						throw new \RuntimeException( self::mask( "Respons {$host} (HTTP {$code}) bukan JSON valid: " . mb_substr( trim( wp_strip_all_tags( $raw ) ), 0, 200 ), $mask ) );
+						throw new \RuntimeException( self::mask( "Response from {$host} (HTTP {$code}) is not valid JSON: " . mb_substr( trim( wp_strip_all_tags( $raw ) ), 0, 200 ), $mask ) );
 					}
 					return $data;
 				}
@@ -47,7 +47,7 @@ class Http {
 			}
 
 			if ( $i < $attempts ) {
-				Logger::warning( 'http_retry', "Percobaan {$i}/{$attempts} gagal, diulang dalam " . ( 2 ** $i ) . ' detik: ' . $last->getMessage(), '', [ 'method' => $method, 'host' => $host, 'code' => $last->getCode() ] );
+				Logger::warning( 'http_retry', "Attempt {$i}/{$attempts} failed, retrying in " . ( 2 ** $i ) . ' seconds: ' . $last->getMessage(), '', [ 'method' => $method, 'host' => $host, 'code' => $last->getCode() ] );
 				sleep( 2 ** $i );
 			}
 		}

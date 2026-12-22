@@ -19,7 +19,7 @@ class Output_Parser {
 			}
 		}
 		if ( ! is_array( $data ) ) {
-			throw new \RuntimeException( 'Output AI bukan JSON valid (' . json_last_error_msg() . ').' );
+			throw new \RuntimeException( 'AI output is not valid JSON (' . json_last_error_msg() . ').' );
 		}
 		return self::normalize( $data, $langs );
 	}
@@ -30,7 +30,7 @@ class Output_Parser {
 		foreach ( $langs as $lang ) {
 			$a = $data[ $lang ] ?? null;
 			if ( ! is_array( $a ) ) {
-				throw new \RuntimeException( "Output AI tidak memuat bagian '{$lang}'." );
+				throw new \RuntimeException( "AI output has no '{$lang}' section." );
 			}
 
 			$faq = [];
@@ -65,7 +65,7 @@ class Output_Parser {
 			];
 
 			if ( '' === $out[ $lang ]['title'] || '' === $out[ $lang ]['content_html'] ) {
-				throw new \RuntimeException( "Output AI untuk '{$lang}' tidak punya judul atau isi." );
+				throw new \RuntimeException( "AI output for '{$lang}' has no title or content." );
 			}
 		}
 

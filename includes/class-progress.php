@@ -12,7 +12,7 @@ class Progress {
 		$p = self::stored();
 		if ( $p['running'] && ! Lock::held() ) {
 			// The process died before it could call finish().
-			$p = [ 'running' => false, 'message' => 'Job terakhir terhenti di tengah jalan (proses PHP mati). Klik "Proses sekarang" untuk melanjutkan video yang tersisa.' ] + $p;
+			$p = [ 'running' => false, 'message' => 'The last job stopped halfway (the PHP process died). Click "Process now" to continue with the remaining videos.' ] + $p;
 		}
 		return $p;
 	}
@@ -48,7 +48,7 @@ class Progress {
 				'started'   => time(),
 				'finished'  => 0,
 				'ok'        => true,
-				'message'   => 'Memulai...',
+				'message'   => 'Starting...',
 				'processed' => 0,
 				'total'     => 0,
 				'stats'     => [],
@@ -69,7 +69,7 @@ class Progress {
 				'finished' => time(),
 				'ok'       => $ok,
 				'stats'    => $stats,
-				'message'  => $ok ? 'Selesai.' : 'Selesai dengan error. Lihat log.',
+				'message'  => $ok ? 'Done.' : 'Finished with errors. See the log.',
 			]
 		);
 	}

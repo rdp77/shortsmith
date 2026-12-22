@@ -33,7 +33,7 @@ class Lock {
 		// Take over the stale lock. Matching the old value prevents two processes from taking over at once.
 		$taken = (bool) $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s AND option_value = %s", $now, self::NAME, $beat ) ); // phpcs:ignore WordPress.DB.PreparedSQL
 		if ( $taken ) {
-			Logger::warning( 'lock_stale', 'Kunci run lama basi (proses sebelumnya kemungkinan mati karena timeout atau fatal error) dan diambil alih.', '', [ 'last_beat' => gmdate( 'c', $beat ) ] );
+			Logger::warning( 'lock_stale', 'The previous run lock was stale (that process probably died from a timeout or fatal error) and was taken over.', '', [ 'last_beat' => gmdate( 'c', $beat ) ] );
 		}
 		self::$mine = $taken;
 		return $taken;

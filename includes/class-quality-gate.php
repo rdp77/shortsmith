@@ -40,41 +40,41 @@ class Quality_Gate {
 		$words = self::word_count( $text, $lang );
 
 		if ( $words < $min_words ) {
-			$fail[] = "[{$lang}] isi hanya {$words} kata (minimal {$min_words})";
+			$fail[] = "[{$lang}] content has only {$words} words (minimum {$min_words})";
 		}
 
 		$faq_count = count( (array) ( $a['faq'] ?? [] ) );
 		if ( $strict && ( $faq_count < 3 || $faq_count > 5 ) ) {
-			$fail[] = "[{$lang}] FAQ berisi {$faq_count} item (harus 3-5)";
+			$fail[] = "[{$lang}] FAQ has {$faq_count} items (must be 3-5)";
 		}
 
 		if ( $strict ) {
 			foreach ( self::structure( (string) ( $a['content_html'] ?? '' ), $min_words >= 200 ? 3 : 2 ) as $issue ) {
-				$fail[] = "[{$lang}] struktur: {$issue}";
+				$fail[] = "[{$lang}] structure: {$issue}";
 			}
 			foreach ( self::keyword( (string) ( $a['focus_keyword'] ?? '' ), (string) ( $a['title'] ?? '' ), $text ) as $issue ) {
 				$fail[] = "[{$lang}] SEO: {$issue}";
 			}
 			if ( self::copies_title( (string) ( $a['title'] ?? '' ), $source_title ) ) {
-				$fail[] = "[{$lang}] SEO: judul terlalu mirip judul video, tulis ulang dengan susunan kata dan sudut yang berbeda";
+				$fail[] = "[{$lang}] SEO: title is too similar to the video title, rewrite it with different wording and a different angle";
 			}
 		}
 
 		if ( '' === trim( (string) ( $a['meta_description'] ?? '' ) ) ) {
-			$fail[] = "[{$lang}] meta description kosong";
+			$fail[] = "[{$lang}] meta description is empty";
 		}
 
 		if ( mb_strlen( (string) ( $a['title'] ?? '' ) ) > 120 ) {
-			$fail[] = "[{$lang}] judul lebih dari 120 karakter";
+			$fail[] = "[{$lang}] title is longer than 120 characters";
 		}
 
 		if ( $words > 0 && ! self::language_matches( $text, $lang ) ) {
-			$fail[] = "[{$lang}] bahasa isi tidak sesuai";
+			$fail[] = "[{$lang}] content is in the wrong language";
 		}
 
 		$haystack = $text . ' ' . ( $a['title'] ?? '' ) . ' ' . ( $a['summary'] ?? '' );
 		if ( preg_match( self::REFUSAL, $haystack ) ) {
-			$fail[] = "[{$lang}] terdeteksi penolakan model atau placeholder";
+			$fail[] = "[{$lang}] model refusal or placeholder detected";
 		}
 
 		return $fail;
@@ -88,14 +88,14 @@ class Quality_Gate {
 	public static function keyword( string $keyword, string $title, string $text ): array {
 		$kw = self::fold( $keyword );
 		if ( '' === $kw ) {
-			return [ 'focus keyword kosong' ];
+			return [ 'focus keyword is empty' ];
 		}
 		$issues = [];
 		if ( ! str_contains( self::fold( $title ), $kw ) ) {
-			$issues[] = "focus keyword \"{$keyword}\" tidak ada di judul";
+			$issues[] = "focus keyword \"{$keyword}\" is not in the title";
 		}
 		if ( ! str_contains( self::fold( mb_substr( $text, 0, self::INTRO_CHARS ) ), $kw ) ) {
-			$issues[] = "focus keyword \"{$keyword}\" tidak ada di paragraf pembuka";
+			$issues[] = "focus keyword \"{$keyword}\" is not in the opening paragraph";
 		}
 		return $issues;
 	}
@@ -120,10 +120,10 @@ class Quality_Gate {
 	public static function structure( string $html, int $min_h2 = 3 ): array {
 		$issues = [];
 		if ( preg_match( '/<h1[\s>]/i', $html ) ) {
-			$issues[] = 'mengandung <h1> (judul sudah H1 dari tema)';
+			$issues[] = 'contains <h1> (the theme already uses H1 for the title)';
 		}
 		if ( '' !== trim( $html ) && ! preg_match( '/^\s*<p[\s>]/i', $html ) ) {
-			$issues[] = 'isi harus diawali paragraf pembuka, bukan heading atau daftar';
+			$issues[] = 'content must start with an opening paragraph, not a heading or list';
 		}
 
 		preg_match_all( '/<h([1-6])[^>]*>(.*?)<\/h\1>/is', $html, $m, PREG_SET_ORDER );
@@ -133,30 +133,30 @@ class Quality_Gate {
 			$level = (int) $h[1];
 			$text  = trim( strip_tags( $h[2] ) );
 			if ( '' === $text ) {
-				$issues[] = 'ada heading kosong';
+				$issues[] = 'has an empty heading';
 				continue;
 			}
 			if ( 2 === $level ) {
 				++$h2;
 			}
 			if ( 3 === $level && 0 === $h2 ) {
-				$issues[] = '<h3> muncul sebelum <h2> pertama';
+				$issues[] = '<h3> appears before the first <h2>';
 			}
 			if ( $level > 3 ) {
-				$issues[] = 'memakai <h4>-<h6> (hanya <h2> dan <h3>)';
+				$issues[] = 'uses <h4>-<h6> (only <h2> and <h3> are allowed)';
 			}
 			if ( mb_strlen( $text ) > 100 ) {
-				$issues[] = 'heading lebih dari 100 karakter';
+				$issues[] = 'heading is longer than 100 characters';
 			}
 			$key = mb_strtolower( $text );
 			if ( isset( $titles[ $key ] ) ) {
-				$issues[] = "heading ganda: {$text}";
+				$issues[] = "duplicate heading: {$text}";
 			}
 			$titles[ $key ] = true;
 		}
 
 		if ( $h2 < $min_h2 ) {
-			$issues[] = "hanya {$h2} <h2> (minimal {$min_h2})";
+			$issues[] = "only {$h2} <h2> (minimum {$min_h2})";
 		}
 		return array_values( array_unique( $issues ) );
 	}

@@ -7,7 +7,7 @@ class Activator {
 	public static function activate(): void {
 		if ( version_compare( PHP_VERSION, '8.1', '<' ) ) {
 			deactivate_plugins( plugin_basename( SHORTSMITH_FILE ) );
-			wp_die( 'Shortsmith membutuhkan PHP 8.1 atau lebih baru.' );
+			wp_die( 'Shortsmith requires PHP 8.1 or newer.' );
 		}
 		Migrator::run();
 		if ( ! get_option( 'shortsmith_activated_at' ) ) {

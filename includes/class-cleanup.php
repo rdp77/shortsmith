@@ -35,7 +35,7 @@ class Cleanup {
 		$deleted = (int) $wpdb->query( $wpdb->prepare( "DELETE FROM {$logs} WHERE created_at < %s OR id < %d", $cutoff, $edge_l ) ); // phpcs:ignore WordPress.DB.PreparedSQL
 
 		if ( $pruned || $deleted ) {
-			Logger::info( 'cleanup', "Pembersihan: {$pruned} baris video dipangkas (data berat), {$deleted} baris log dihapus." );
+			Logger::info( 'cleanup', "Cleanup: heavy data pruned from {$pruned} video rows, {$deleted} log rows deleted." );
 		}
 		return [ 'pruned' => $pruned, 'logs_deleted' => $deleted ];
 	}

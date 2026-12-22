@@ -6,54 +6,54 @@ defined( 'ABSPATH' ) || exit;
 /** WP-CLI commands: wp shortsmith run|migrate|status|cleanup */
 class Cli {
 	/**
-	 * Jalankan pipeline sekarang.
+	 * Run the pipeline now.
 	 *
 	 * ## OPTIONS
 	 *
 	 * [--dry-run]
-	 * : Generate tanpa membuat post.
+	 * : Generate without creating posts.
 	 *
 	 * [--video=<id>]
-	 * : Proses ulang satu video.
+	 * : Process one video again.
 	 *
 	 * [--ai=<yes|no>]
-	 * : Paksa memakai atau tidak memakai AI (default: ikuti pengaturan).
+	 * : Force AI on or off (default: follow the settings).
 	 */
 	public function run( $args, $assoc ): void {
 		$ai    = isset( $assoc['ai'] ) ? ( 'no' === $assoc['ai'] ? false : true ) : null;
 		$stats = ( new Pipeline() )->run( ! empty( $assoc['dry-run'] ), (string) ( $assoc['video'] ?? '' ), $ai );
-		\WP_CLI::success( 'Selesai: ' . wp_json_encode( $stats ) );
+		\WP_CLI::success( 'Done: ' . wp_json_encode( $stats ) );
 	}
 
 	/**
-	 * Jalankan migrasi database.
+	 * Run the database migrations.
 	 *
 	 * ## OPTIONS
 	 *
 	 * [--rollback]
-	 * : Batalkan migrasi terakhir.
+	 * : Roll back the last migration.
 	 */
 	public function migrate( $args, $assoc ): void {
 		if ( ! empty( $assoc['rollback'] ) ) {
 			$name = Migrator::rollback();
-			\WP_CLI::success( $name ? "Rollback: {$name}" : 'Tidak ada migrasi untuk dibatalkan.' );
+			\WP_CLI::success( $name ? "Rollback: {$name}" : 'No migration to roll back.' );
 			return;
 		}
 		$ran = Migrator::run();
-		\WP_CLI::success( $ran ? 'Dijalankan: ' . implode( ', ', $ran ) : 'Tidak ada migrasi tertunda.' );
+		\WP_CLI::success( $ran ? 'Migrated: ' . implode( ', ', $ran ) : 'No pending migrations.' );
 	}
 
-	/** Tampilkan status sistem. */
+	/** Show the system status. */
 	public function status(): void {
-		\WP_CLI::log( 'Versi plugin : ' . SHORTSMITH_VERSION );
-		\WP_CLI::log( 'Migrasi      : ' . count( Migrator::applied() ) . ' diterapkan, ' . count( Migrator::pending() ) . ' tertunda' );
+		\WP_CLI::log( 'Plugin version: ' . SHORTSMITH_VERSION );
+		\WP_CLI::log( 'Migrations    : ' . count( Migrator::applied() ) . ' applied, ' . count( Migrator::pending() ) . ' pending' );
 		$next = Scheduler::next_run();
-		\WP_CLI::log( 'Run berikutnya: ' . ( $next ? wp_date( 'Y-m-d H:i', $next ) : '-' ) );
+		\WP_CLI::log( 'Next run      : ' . ( $next ? wp_date( 'Y-m-d H:i', $next ) : '-' ) );
 		$last = (int) get_option( 'shortsmith_last_run', 0 );
-		\WP_CLI::log( 'Run terakhir : ' . ( $last ? wp_date( 'Y-m-d H:i', $last ) : '-' ) );
+		\WP_CLI::log( 'Last run      : ' . ( $last ? wp_date( 'Y-m-d H:i', $last ) : '-' ) );
 	}
 
-	/** Jalankan pembersihan data sekarang. */
+	/** Run the data cleanup now. */
 	public function cleanup(): void {
 		\WP_CLI::success( wp_json_encode( Cleanup::run() ) );
 	}

@@ -18,7 +18,7 @@ class Db {
 		global $wpdb;
 		$data['updated_at'] = self::now();
 		if ( false === $wpdb->update( self::table( $name ), $data, $where ) ) {
-			throw new \RuntimeException( "Gagal menyimpan ke tabel {$name}: " . ( $wpdb->last_error ?: 'error DB tidak diketahui' ) );
+			throw new \RuntimeException( "Could not save to table {$name}: " . ( $wpdb->last_error ?: 'unknown database error' ) );
 		}
 	}
 

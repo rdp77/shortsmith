@@ -26,7 +26,7 @@ class Provider_Openai implements Provider {
 	public function models(): array {
 		$c = self::config();
 		if ( '' === $c['key'] || '' === $c['base'] ) {
-			throw new \RuntimeException( 'Base URL atau API key belum diisi.' );
+			throw new \RuntimeException( 'The base URL or API key is not set.' );
 		}
 		$res = Http::json( 'GET', $c['base'] . '/models', [ 'Authorization' => 'Bearer ' . $c['key'] ], null, 30, 1, [ $c['key'] ] );
 		$ids = [];
@@ -91,10 +91,10 @@ class Provider_Openai implements Provider {
 	private function request( array $body, int $timeout, int $attempts ): array {
 		[ 'base' => $base, 'key' => $key, 'model' => $model ] = self::config();
 		if ( '' === $key || '' === $base ) {
-			throw new \RuntimeException( 'Base URL atau API key belum diisi.' );
+			throw new \RuntimeException( 'The base URL or API key is not set.' );
 		}
 		if ( '' === $model ) {
-			throw new \RuntimeException( 'Nama model belum diisi.' );
+			throw new \RuntimeException( 'The model name is not set.' );
 		}
 
 		$res = Http::json(
@@ -118,12 +118,12 @@ class Provider_Openai implements Provider {
 
 		// A cut-off answer is broken JSON; say why instead of "not valid JSON".
 		if ( 'length' === ( $res['choices'][0]['finish_reason'] ?? '' ) ) {
-			throw new \RuntimeException( 'Output AI terpotong karena batas token output model. Pilih model dengan batas output lebih besar atau turunkan standar panjang minimum.' );
+			throw new \RuntimeException( 'The AI output was cut off by the output token limit of the model. Choose a model with a higher output limit or lower the minimum length.' );
 		}
 
 		$text = (string) ( $res['choices'][0]['message']['content'] ?? '' );
 		if ( '' === trim( $text ) ) {
-			throw new \RuntimeException( 'Provider tidak mengembalikan teks.' );
+			throw new \RuntimeException( 'The provider returned no text.' );
 		}
 
 		return [

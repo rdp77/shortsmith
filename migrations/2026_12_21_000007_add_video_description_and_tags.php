@@ -11,7 +11,7 @@ return [
 		foreach ( [ 'description' => 'text NULL AFTER title', 'yt_tags' => 'text NULL AFTER description' ] as $column => $definition ) {
 			$exists = $wpdb->get_results( $wpdb->prepare( "SHOW COLUMNS FROM {$table} LIKE %s", $column ) ); // phpcs:ignore WordPress.DB.PreparedSQL
 			if ( empty( $exists ) && false === $wpdb->query( "ALTER TABLE {$table} ADD COLUMN {$column} {$definition}" ) ) { // phpcs:ignore WordPress.DB.PreparedSQL
-				throw new \RuntimeException( "Gagal menambah kolom {$column} di {$table}: {$wpdb->last_error}" );
+				throw new \RuntimeException( "Could not add column {$column} to {$table}: {$wpdb->last_error}" );
 			}
 		}
 	},

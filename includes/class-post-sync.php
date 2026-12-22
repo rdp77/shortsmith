@@ -43,7 +43,7 @@ class Post_Sync {
 		try {
 			self::sync( $row, $deleting ? $post_id : 0 );
 		} catch ( \Throwable $e ) { // Saving a post must never fail because of the video list.
-			Logger::error( 'status_sync_failed', 'Status video gagal disamakan dengan artikelnya: ' . $e->getMessage(), $vid, Logger::exception_context( $e ) );
+			Logger::error( 'status_sync_failed', 'The video status could not be synced with its articles: ' . $e->getMessage(), $vid, Logger::exception_context( $e ) );
 		}
 	}
 
@@ -78,7 +78,7 @@ class Post_Sync {
 		}
 		Db::update( 'videos', $data, [ 'id' => (int) $row['id'] ] );
 		if ( $changed ) {
-			Logger::info( 'status_synced', 'Status video mengikuti artikelnya di WordPress: ' . Admin::STATUS[ $status ][0] . '.', (string) $row['video_id'] );
+			Logger::info( 'status_synced', 'Video status synced with its articles in WordPress: ' . Admin::STATUS[ $status ][0] . '.', (string) $row['video_id'] );
 		}
 	}
 
@@ -114,7 +114,7 @@ class Post_Sync {
 		}
 		[ $status, $date ] = self::state( $posts );
 		Db::update( 'videos', [ 'status' => $status, 'publish_at' => $date, 'error' => null ] + Languages::db_columns( $posts ), [ 'id' => (int) $row['id'] ] );
-		Logger::warning( 'articles_adopted', 'Artikel video ini sudah ada di WordPress (proses sebelumnya terhenti setelah membuatnya), jadi tidak dibuat ulang.', (string) $row['video_id'], [ 'post_ids' => $posts ] );
+		Logger::warning( 'articles_adopted', 'The articles for this video already exist in WordPress (the previous process stopped after creating them), so they were not created again.', (string) $row['video_id'], [ 'post_ids' => $posts ] );
 		return $status;
 	}
 

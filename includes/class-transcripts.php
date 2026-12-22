@@ -35,7 +35,7 @@ class Transcripts {
 			],
 			[ 'video_id' => $vid ]
 		);
-		Logger::info( 'transcript_saved', "Transkrip disimpan ({$r['words']} kata, bahasa {$r['lang']}).", $vid );
+		Logger::info( 'transcript_saved', "Transcript saved ({$r['words']} words, language {$r['lang']}).", $vid );
 
 		return [ 'text' => $r['text'], 'lang' => $r['lang'] ];
 	}

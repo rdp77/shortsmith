@@ -30,7 +30,7 @@ class Video_Watch {
 			if ( ! isset( $details[ $id ] ) ) {
 				if ( 'missing' !== $state ) {
 					$this->set( (int) $row['id'], [ 'remote_state' => 'missing' ] );
-					Notifier::notice( 'video_missing', 'Video sudah dihapus atau dijadikan private di YouTube. Artikel dibiarkan; embed mungkin tidak tampil.', [ 'title' => $row['title'] ], $id );
+					Notifier::notice( 'video_missing', 'The video was deleted or made private on YouTube. The articles were left as they are; the embed may not show.', [ 'title' => $row['title'] ], $id );
 				}
 				continue;
 			}
@@ -38,13 +38,13 @@ class Video_Watch {
 			$hash = sha1( $details[ $id ]['title'] );
 			if ( 'missing' === $state ) {
 				$this->set( (int) $row['id'], [ 'remote_state' => 'ok' ] );
-				Logger::info( 'video_back', 'Video tersedia lagi di YouTube.', $id );
+				Logger::info( 'video_back', 'The video is available on YouTube again.', $id );
 			}
 			if ( '' === $row['remote_title_hash'] ) {
 				$this->set( (int) $row['id'], [ 'remote_title_hash' => $hash ] );
 			} elseif ( $hash !== $row['remote_title_hash'] ) {
 				$this->set( (int) $row['id'], [ 'remote_state' => 'changed', 'remote_title_hash' => $hash ] );
-				Notifier::notice( 'video_changed', 'Judul video diubah di YouTube setelah artikel terbit. Artikel dibiarkan.', [ 'old_title' => $row['title'], 'new_title' => $details[ $id ]['title'] ], $id );
+				Notifier::notice( 'video_changed', 'The video title changed on YouTube after the article was published. The articles were left as they are.', [ 'old_title' => $row['title'], 'new_title' => $details[ $id ]['title'] ], $id );
 			}
 		}
 	}

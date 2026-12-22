@@ -14,7 +14,7 @@ class Publisher {
 	 */
 	public function publish( array $video, array $articles, bool $force_draft ): array {
 		if ( ! $articles ) {
-			throw new \RuntimeException( 'Tidak ada artikel untuk diterbitkan.' );
+			throw new \RuntimeException( 'There are no articles to publish.' );
 		}
 		$s = Settings::all();
 		[ $post_status, $when ] = ( $force_draft || 'draft' === $s['publish_mode'] ) ? [ 'draft', null ] : $this->slot();
@@ -37,7 +37,7 @@ class Publisher {
 	 */
 	public function publish_missing( array $video, array $articles, array $existing, bool $force_draft ): array {
 		if ( ! $articles || ! $existing ) {
-			throw new \RuntimeException( 'Tidak ada artikel baru atau artikel sumber.' );
+			throw new \RuntimeException( 'There is no new article or no source article.' );
 		}
 		$src = (int) reset( $existing );
 		$st  = get_post_status( $src );
@@ -126,7 +126,7 @@ class Publisher {
 		}
 
 		if ( $warnings ) {
-			Notifier::error( 'polylang_warning', 'Artikel dibuat tetapi integrasi Polylang bermasalah: ' . implode( ' | ', $warnings ) . ' Gunakan "Perbaiki bahasa artikel" di Pengaturan > Jadwal dan penerbitan.', [ 'post_ids' => $all ], $vid );
+			Notifier::error( 'polylang_warning', 'The articles were created, but the Polylang integration has problems: ' . implode( ' | ', $warnings ) . ' Use "Fix language of existing articles" in Settings > Schedule and publishing.', [ 'post_ids' => $all ], $vid );
 		}
 
 		return [ 'posts' => $all, 'new' => $new, 'warnings' => $warnings ];
@@ -160,7 +160,7 @@ class Publisher {
 
 		$post_id = wp_insert_post( wp_slash( $args ), true );
 		if ( is_wp_error( $post_id ) ) {
-			throw new \RuntimeException( 'Gagal membuat post: ' . $post_id->get_error_message() );
+			throw new \RuntimeException( 'Could not create the post: ' . $post_id->get_error_message() );
 		}
 		$post_id = (int) $post_id;
 
@@ -216,7 +216,7 @@ class Publisher {
 			$code = (string) get_post_meta( $pid, '_shortsmith_lang', true ) ?: Languages::configured_code( (string) $key );
 			$res  = wp_update_post( wp_slash( [ 'ID' => $pid ] + $this->fields( $vid, $art, $code, (string) $key, $art['tags'] ) ), true );
 			if ( is_wp_error( $res ) ) {
-				throw new \RuntimeException( "Gagal memperbarui post #{$pid}: " . $res->get_error_message() );
+				throw new \RuntimeException( "Could not update post #{$pid}: " . $res->get_error_message() );
 			}
 			$updated[ $key ] = $pid;
 		}
@@ -369,7 +369,7 @@ class Publisher {
 				return (int) $id;
 			}
 		}
-		Logger::warning( 'thumbnail_failed', 'Thumbnail tidak bisa diunduh, artikel terbit tanpa featured image.', $vid );
+		Logger::warning( 'thumbnail_failed', 'The thumbnail could not be downloaded, so the article has no featured image.', $vid );
 		return 0;
 	}
 }
