@@ -37,7 +37,7 @@ class Settings {
 
 		$schema = [
 			// YouTube.
-			'channel_id'          => [ 'section' => 'youtube', 'type' => 'text', 'default' => '', 'label' => 'Channel ID', 'help' => 'Diawali UC, ada di YouTube Studio > Pengaturan > Saluran > Info saluran lanjutan.' ],
+			'channel_id'          => [ 'section' => 'youtube', 'type' => 'textarea', 'default' => '', 'label' => 'Channel YouTube', 'help' => 'Satu channel per baris: ID berawalan UC, @handle, atau URL channel. Channel publik mana pun bisa dipakai. Pastikan ada izin sebelum menerbitkan artikel dari video milik orang lain.' ],
 			'youtube_api_key'     => [ 'section' => 'youtube', 'type' => 'secret', 'default' => '', 'label' => 'YouTube Data API key', 'help' => 'API key biasa (bukan OAuth). Dipakai untuk membaca durasi dan status video.' ],
 
 			// Transcript.

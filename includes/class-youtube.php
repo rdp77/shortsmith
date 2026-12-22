@@ -6,6 +6,9 @@ defined( 'ABSPATH' ) || exit;
 class Youtube {
 	const SHORTS_MAX_SECONDS = 180;
 
+	/** Transient: @handle => channel ID. */
+	const HANDLES = 'shortsmith_handles';
+
 	public static function feed_url( string $channel_id ): string {
 		return 'https://www.youtube.com/feeds/videos.xml?channel_id=' . rawurlencode( $channel_id );
 	}
@@ -44,6 +47,65 @@ class Youtube {
 			return 0;
 		}
 		return ( (int) ( $m[1] ?? 0 ) * 86400 ) + ( (int) ( $m[2] ?? 0 ) * 3600 ) + ( (int) ( $m[3] ?? 0 ) * 60 ) + (int) ( $m[4] ?? 0 );
+	}
+
+	/**
+	 * Channel references from the settings field: UC... IDs, @handles, or channel URLs, separated by lines or commas.
+	 * Unrecognized entries are kept so resolve_channel() can report them. Pure function.
+	 *
+	 * @return string[]
+	 */
+	public static function parse_channels( string $text ): array {
+		$out = [];
+		foreach ( preg_split( '/[\s,;]+/', $text, -1, PREG_SPLIT_NO_EMPTY ) ?: [] as $ref ) {
+			$out[] = preg_match( '~youtube\.com/(?:channel/)?(UC[\w-]{22}|@[^/?#]+)~i', $ref, $m ) ? $m[1] : $ref;
+		}
+		return array_values( array_unique( $out ) );
+	}
+
+	/** @return string[] Channel references from the settings. */
+	public static function channels(): array {
+		return self::parse_channels( (string) Settings::get( 'channel_id' ) );
+	}
+
+	/** Channel reference => UC... ID. A handle costs 1 quota unit, then stays cached for a month. */
+	public static function resolve_channel( string $ref, string $api_key ): string {
+		if ( preg_match( '/^UC[\w-]{22}$/', $ref ) ) {
+			return $ref;
+		}
+		if ( ! preg_match( '/^@./', $ref ) ) {
+			throw new \RuntimeException( "Channel \"{$ref}\" tidak dikenali. Pakai ID berawalan UC, @handle, atau URL channel." );
+		}
+		$cache = (array) ( get_transient( self::HANDLES ) ?: [] );
+		if ( isset( $cache[ $ref ] ) ) {
+			return $cache[ $ref ];
+		}
+		$url  = add_query_arg(
+			[
+				'part'      => 'id',
+				'forHandle' => rawurlencode( $ref ),
+				'key'       => $api_key,
+			],
+			'https://www.googleapis.com/youtube/v3/channels'
+		);
+		$data = Http::json( 'GET', $url, [], null, 20, 3, [ $api_key ] );
+		$id   = (string) ( $data['items'][0]['id'] ?? '' );
+		if ( '' === $id ) {
+			throw new \RuntimeException( "Channel {$ref} tidak ditemukan di YouTube." );
+		}
+		set_transient( self::HANDLES, [ $ref => $id ] + $cache, MONTH_IN_SECONDS );
+		return $id;
+	}
+
+	/** Latest videos of one channel (oldest first). RSS (15 latest) is only the fallback. */
+	public static function fetch_channel( string $ref, string $api_key ): array {
+		$id = self::resolve_channel( $ref, $api_key );
+		try {
+			return self::fetch_uploads( $id, $api_key );
+		} catch ( \Throwable $e ) {
+			Logger::warning( 'uploads_failed', "Daftar upload {$ref} lewat YouTube Data API gagal, memakai RSS (maks 15 video terbaru): " . $e->getMessage(), '', Logger::exception_context( $e ) );
+			return self::fetch_feed( $id );
+		}
 	}
 
 	/** @return array[] videos, feed order (newest first) reversed to oldest first. */

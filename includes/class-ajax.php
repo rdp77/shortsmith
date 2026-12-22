@@ -69,6 +69,13 @@ class Ajax {
 		}
 	}
 
+	/** Newest video of the first channel in the settings, for tests without a video ID. */
+	private static function latest_video(): ?array {
+		$channels = Youtube::channels();
+		$feed     = $channels ? Youtube::fetch_channel( $channels[0], (string) Settings::get( 'youtube_api_key' ) ) : [];
+		return $feed ? end( $feed ) : null;
+	}
+
 	private static function test_video( Provider $provider ): void {
 		global $wpdb;
 
@@ -80,10 +87,9 @@ class Ajax {
 				$vid   = (string) $row['video_id'];
 				$title = (string) $row['title'];
 			} else {
-				$feed = Youtube::fetch_feed( (string) Settings::get( 'channel_id' ) );
-				$last = end( $feed );
+				$last = self::latest_video();
 				if ( ! $last ) {
-					self::result( false, 'Tes video gagal', [ 'Tidak ada video di feed. Isi Channel ID atau masukkan ID video secara manual.' ] );
+					self::result( false, 'Tes video gagal', [ 'Tidak ada video di feed. Isi channel atau masukkan ID video secara manual.' ] );
 				}
 				$vid   = $last['video_id'];
 				$title = $last['title'];
@@ -143,31 +149,32 @@ class Ajax {
 		self::guard();
 		self::apply_form();
 
-		$channel = (string) Settings::get( 'channel_id' );
-		$key     = (string) Settings::get( 'youtube_api_key' );
-		if ( '' === $channel || '' === $key ) {
-			self::result( false, 'Pengaturan belum lengkap', [ 'Isi Channel ID dan YouTube API key dulu.' ] );
+		$channels = Youtube::channels();
+		$key      = (string) Settings::get( 'youtube_api_key' );
+		if ( ! $channels || '' === $key ) {
+			self::result( false, 'Pengaturan belum lengkap', [ 'Isi channel dan YouTube API key dulu.' ] );
 		}
 
-		try {
-			$feed = Youtube::fetch_uploads( $channel, $key );
-			if ( ! $feed ) {
-				self::result( false, 'Daftar upload kosong', [ 'Playlist upload terbaca tapi belum berisi video publik.' ] );
+		$failed = 0;
+		$lines  = [];
+		foreach ( $channels as $channel ) {
+			try {
+				$feed    = Youtube::fetch_uploads( Youtube::resolve_channel( $channel, $key ), $key );
+				$recent  = array_slice( array_reverse( $feed ), 0, 3 );
+				$details = Youtube::fetch_details( array_column( $recent, 'video_id' ), $key );
+				$lines[] = "{$channel}: " . count( $feed ) . ' video terbaru terbaca';
+				foreach ( $recent as $v ) {
+					$d       = $details[ $v['video_id'] ] ?? null;
+					$lines[] = $d
+						? sprintf( '%s | %d detik | %s | %s', $v['video_id'], $d['duration'], ( $d['duration'] > 0 && $d['duration'] <= Youtube::SHORTS_MAX_SECONDS ) ? 'Shorts' : 'bukan Shorts', mb_substr( $d['title'], 0, 50 ) )
+						: $v['video_id'] . ' | detail tidak tersedia (private/dihapus)';
+				}
+			} catch ( \Throwable $e ) {
+				++$failed;
+				$lines[] = "{$channel}: GAGAL. " . $e->getMessage();
 			}
-			$recent  = array_slice( array_reverse( $feed ), 0, 5 );
-			$details = Youtube::fetch_details( array_column( $recent, 'video_id' ), $key );
-
-			$lines = [ 'Playlist upload: ' . count( $feed ) . ' video terbaru terbaca', 'YouTube Data API: key valid' ];
-			foreach ( $recent as $v ) {
-				$d       = $details[ $v['video_id'] ] ?? null;
-				$lines[] = $d
-					? sprintf( '%s | %d detik | %s | %s', $v['video_id'], $d['duration'], ( $d['duration'] > 0 && $d['duration'] <= Youtube::SHORTS_MAX_SECONDS ) ? 'Shorts' : 'bukan Shorts', mb_substr( $d['title'], 0, 50 ) )
-					: $v['video_id'] . ' | detail tidak tersedia (private/dihapus)';
-			}
-			self::result( true, 'YouTube berjalan', $lines );
-		} catch ( \Throwable $e ) {
-			self::result( false, 'YouTube gagal', [ $e->getMessage() ] );
 		}
+		self::result( 0 === $failed, $failed ? "{$failed} dari " . count( $channels ) . ' channel gagal' : 'YouTube berjalan', $lines );
 	}
 
 	public static function handle_test_mail(): void {
@@ -204,8 +211,7 @@ class Ajax {
 				$vid = (string) $row['video_id'];
 			} else {
 				try {
-					$feed = Youtube::fetch_feed( (string) Settings::get( 'channel_id' ) );
-					$last = end( $feed );
+					$last = self::latest_video();
 					$vid  = $last ? (string) $last['video_id'] : '';
 				} catch ( \Throwable $e ) {
 					$vid = '';
@@ -213,7 +219,7 @@ class Ajax {
 			}
 		}
 		if ( '' === $vid ) {
-			self::result( false, 'Tes Supadata gagal', [ 'Masukkan ID video, atau isi Channel ID agar video terbaru bisa dipakai.' ] );
+			self::result( false, 'Tes Supadata gagal', [ 'Masukkan ID video, atau isi channel agar video terbaru bisa dipakai.' ] );
 		}
 
 		try {

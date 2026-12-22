@@ -2,6 +2,15 @@
 
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
+## [0.8.0] - 2026-12-22
+
+### Added
+- **Banyak channel.** Kolom Channel YouTube menerima satu channel per baris: ID berawalan UC, @handle, atau URL channel. Channel ID lama tetap berlaku. Channel yang gagal dilaporkan lewat log dan email tanpa menghentikan channel lain.
+- **Tes YouTube** menampilkan hasil per channel.
+
+### Changed
+- Video yang dilewati (bukan Shorts) tidak lagi muncul di tab **Semua**, hanya di tab **Dilewati**.
+
 ## [0.7.0] - 2026-12-21
 
 ### Added

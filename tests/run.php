@@ -237,6 +237,14 @@ $pl = Youtube::parse_playlist( [ 'items' => [
 t( 'playlist: entries without a video ID are skipped', count( $pl ), 1 );
 t( 'playlist: video publish date preferred over playlist date', $pl[0]['published'], '2026-12-19 08:00:00' );
 
+// ---- v0.8: multiple channels
+$uc = 'UC' . str_repeat( 'a', 22 );
+t( 'channels: single legacy ID', Youtube::parse_channels( $uc ), [ $uc ] );
+t( 'channels: ID, handle, and URLs, deduplicated', Youtube::parse_channels( "{$uc}\r\n@satu, https://www.youtube.com/@dua/shorts\nhttps://youtube.com/channel/{$uc}?x=1\n" ), [ $uc, '@satu', '@dua' ] );
+t( 'channels: empty', Youtube::parse_channels( " \n" ), [] );
+t( 'channels: valid ID needs no lookup', Youtube::resolve_channel( $uc, '' ), $uc );
+throws( 'channels: unrecognized entry is reported', fn() => Youtube::resolve_channel( 'bukan-channel', '' ) );
+
 // ---- v0.7: languages without spaces, script detection
 t( 'words: Chinese characters converted to words', Quality_Gate::word_count( str_repeat( '这是一个测试', 100 ), 'zh' ), 300 );
 t( 'words: Latin text unchanged without language', Quality_Gate::word_count( 'satu dua tiga' ), 3 );

@@ -150,27 +150,30 @@ class Pipeline {
 
 	/**
 	 * Find new videos, store them as pending rows (Shorts) or skipped (not Shorts).
-	 * Source: the uploads playlist (up to 50 latest). RSS (15 latest) is only the fallback.
+	 * Source: the latest uploads of every channel in the settings.
 	 */
 	private function discover(): bool {
 		global $wpdb;
 		$s = Settings::all();
 
-		if ( '' === $s['channel_id'] || '' === $s['youtube_api_key'] ) {
-			Notifier::error( 'config_missing', 'Channel ID atau YouTube API key belum diisi di pengaturan.' );
+		$channels = Youtube::channels();
+		if ( ! $channels || '' === $s['youtube_api_key'] ) {
+			Notifier::error( 'config_missing', 'Channel atau YouTube API key belum diisi di pengaturan.' );
 			return false;
 		}
 
-		try {
-			$feed = Youtube::fetch_uploads( (string) $s['channel_id'], (string) $s['youtube_api_key'] );
-		} catch ( \Throwable $e ) {
-			Logger::warning( 'uploads_failed', 'Daftar upload lewat YouTube Data API gagal, memakai RSS (maks 15 video terbaru): ' . $e->getMessage(), '', Logger::exception_context( $e ) );
+		$feed   = []; // Keyed by video ID, so a channel listed twice (ID and handle) is harmless.
+		$failed = 0;
+		foreach ( $channels as $channel ) {
 			try {
-				$feed = Youtube::fetch_feed( (string) $s['channel_id'] );
-			} catch ( \Throwable $e2 ) {
-				Notifier::error( 'feed_failed', 'Daftar video YouTube gagal diambil (API dan RSS): ' . $e2->getMessage(), Logger::exception_context( $e2, [ 'channel_id' => $s['channel_id'] ] ) );
-				return false;
+				$feed += array_column( Youtube::fetch_channel( $channel, (string) $s['youtube_api_key'] ), null, 'video_id' );
+			} catch ( \Throwable $e ) {
+				++$failed; // One broken channel must not stop the others.
+				Notifier::error( 'feed_failed', "Daftar video channel {$channel} gagal diambil: " . $e->getMessage(), Logger::exception_context( $e, [ 'channel' => $channel ] ) );
 			}
+		}
+		if ( count( $channels ) === $failed ) {
+			return false;
 		}
 
 		$fresh = $this->dups->unseen( array_column( $feed, 'video_id' ) );

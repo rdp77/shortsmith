@@ -308,12 +308,13 @@ class Admin {
 		foreach ( (array) $wpdb->get_results( "SELECT status, COUNT(*) AS c FROM {$t} GROUP BY status", ARRAY_A ) as $r ) { // phpcs:ignore WordPress.DB.PreparedSQL
 			$by_status[ $r['status'] ] = (int) $r['c'];
 		}
-		$counts = [ 'all' => array_sum( $by_status ) ];
+		$counts = [];
 		foreach ( self::GROUPS as $g => $statuses ) {
 			$counts[ $g ] = array_sum( array_intersect_key( $by_status, array_flip( $statuses ) ) );
 		}
+		$counts['all'] = array_sum( $by_status ) - $counts['other'];
 
-		$where = '';
+		$where = " WHERE status <> 'skipped'"; // Videos that are not Shorts only show in their own tab.
 		$vals  = [];
 		if ( 'all' !== $group ) {
 			$statuses = self::GROUPS[ $group ];
@@ -351,7 +352,7 @@ class Admin {
 		echo '<div class="ss-tablewrap"><table class="ss-table ss-table--videos"><colgroup><col class="c-video"><col class="c-status"><col class="c-trans"><col class="c-posts"><col class="c-ai"><col class="c-act"></colgroup>';
 		echo '<thead><tr><th>Video</th><th>Status</th><th>Transkrip</th><th>Artikel</th><th>AI dan token</th><th>Aksi</th></tr></thead><tbody>';
 		if ( ! $rows ) {
-			echo '<tr><td colspan="6" class="ss-empty"><strong>Belum ada video di kelompok ini.</strong><br>Isi Channel ID dan API key di Pengaturan, lalu klik "Proses sekarang" di atas.</td></tr>';
+			echo '<tr><td colspan="6" class="ss-empty"><strong>Belum ada video di kelompok ini.</strong><br>Isi channel dan API key di Pengaturan, lalu klik "Proses sekarang" di atas.</td></tr>';
 		}
 		foreach ( $rows as $r ) {
 			self::video_row( $r, $targets );
@@ -592,7 +593,7 @@ class Admin {
 			if ( 'youtube' === $sec ) {
 				self::test_box(
 					'Uji YouTube',
-					'Membaca feed RSS dan memanggil YouTube Data API dengan nilai di form.',
+					'Membaca upload terbaru tiap channel lewat YouTube Data API dengan nilai di form.',
 					'<div class="ss-test__row"><button type="button" class="button button-primary" data-ss-test="test_youtube">Tes YouTube</button></div>'
 				);
 			}
