@@ -14,7 +14,7 @@ A personal WordPress plugin that turns **your own YouTube Shorts** into two arti
 3. Click **Tes YouTube** (Test YouTube) and **Tes koneksi AI** (Test AI connection) in their tabs. Tests use the values currently in the form, so you can try them before saving. The AI tab also has **Tes dengan video** (Test with video), which fetches the Supadata transcript for one video and generates an article from it without saving anything. **Ambil daftar model** (Fetch model list) next to the model field loads model IDs from the provider's `GET /models`; you can still type a model name manually.
 4. Fill in SMTP and the recipient email in the Notifikasi (Notifications) tab, then click **Kirim email tes** (Send test email).
 5. Open **Shortsmith > Video**, click **Dry-run sekarang** (Dry-run now), and review the output on 5-10 Shorts before enabling auto-publish (or set the publish mode to "draft" first).
-6. To process today without waiting for the weekly schedule, click **Proses sekarang** (Process now) on the Job card (progress and logs show live). If WP-Cron does not pick up the job, use **Jalankan langsung di halaman ini** (Run directly on this page).
+6. To process today without waiting for the weekly schedule, click **Proses sekarang** (Process now) on the Job card (progress and logs show live). **Ambil data YouTube** (Fetch YouTube data) only refreshes the video list from every channel, directly and without cron, Supadata credits, or AI tokens. If WP-Cron does not pick up the job, use **Jalankan langsung di halaman ini** (Run directly on this page).
 
 The changelog is available at **Shortsmith > Changelog** or in `CHANGELOG.md`.
 

@@ -68,7 +68,7 @@ class Admin {
 		add_filter( 'plugin_row_meta', [ self::class, 'row_meta' ], 10, 2 );
 		add_filter( 'plugin_action_links_' . plugin_basename( SHORTSMITH_FILE ), [ self::class, 'action_links' ] );
 
-		foreach ( [ 'save_settings', 'to_draft', 'save_transcript' ] as $action ) {
+		foreach ( [ 'save_settings', 'to_draft', 'save_transcript', 'mark_type' ] as $action ) {
 			add_action( 'admin_post_shortsmith_' . $action, [ self::class, 'handle_' . $action ] );
 		}
 	}
@@ -147,7 +147,7 @@ class Admin {
 		}
 
 		if ( isset( $_GET['shortsmith_msg'] ) && self::is_our_screen() ) { // phpcs:ignore WordPress.Security.NonceVerification
-			printf( '<div class="notice notice-success is-dismissible"><p>%s</p></div>', esc_html( sanitize_text_field( wp_unslash( $_GET['shortsmith_msg'] ) ) ) ); // phpcs:ignore WordPress.Security.NonceVerification
+			printf( '<div class="notice notice-success is-dismissible ss-notice"><p>%s</p></div>', esc_html( sanitize_text_field( wp_unslash( $_GET['shortsmith_msg'] ) ) ) ); // phpcs:ignore WordPress.Security.NonceVerification
 		}
 	}
 
@@ -161,7 +161,9 @@ class Admin {
 	}
 
 	private static function back( string $page, string $msg, string $hash = '' ): void {
-		$url = add_query_arg( [ 'page' => $page, 'shortsmith_msg' => $msg ], admin_url( 'admin.php' ) );
+		// Actions in the video list return to the same tab and page number.
+		$from = 'shortsmith' === $page ? wp_get_referer() : false;
+		$url  = add_query_arg( [ 'page' => $page, 'shortsmith_msg' => $msg ], $from ?: admin_url( 'admin.php' ) );
 		wp_safe_redirect( $url . $hash );
 		exit;
 	}
@@ -188,6 +190,27 @@ class Admin {
 			Logger::info( 'pulled_to_draft', 'Semua artikel video ditarik ke draft secara manual.', $vid );
 		}
 		self::back( 'shortsmith', 'Artikel ditarik ke draft.' );
+	}
+
+	/** Manual override of the Shorts detection. is_short is no longer NULL, so the automatic recheck leaves it alone. */
+	public static function handle_mark_type(): void {
+		self::guard();
+		if ( Lock::held() ) {
+			self::back( 'shortsmith', 'Job sedang berjalan. Tunggu sampai selesai, lalu coba lagi.' );
+		}
+		global $wpdb;
+		$vid      = sanitize_text_field( wp_unslash( $_POST['video_id'] ?? '' ) );
+		$is_short = ! empty( $_POST['is_short'] );
+		$status   = (string) $wpdb->get_var( $wpdb->prepare( 'SELECT status FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', $vid ) ); // phpcs:ignore WordPress.DB.PreparedSQL
+		if ( ! in_array( $status, self::PROCESSABLE, true ) || $is_short !== ( 'skipped' === $status ) ) {
+			self::back( 'shortsmith', 'Jenis video tidak diubah: video tidak ditemukan, sudah punya artikel, atau sudah ditandai.' );
+		}
+		$data = $is_short
+			? [ 'is_short' => 1, 'status' => 'pending', 'attempts' => 0, 'error' => null ]
+			: [ 'is_short' => 0, 'status' => 'skipped', 'error' => 'Ditandai manual: bukan Shorts.' ];
+		Db::update( 'videos', $data, [ 'video_id' => $vid ] );
+		Logger::info( 'type_marked', $is_short ? 'Ditandai manual sebagai Shorts, masuk antrean.' : 'Ditandai manual sebagai bukan Shorts, dilewati.', $vid );
+		self::back( 'shortsmith', $is_short ? 'Video ditandai sebagai Shorts dan masuk antrean.' : 'Video ditandai bukan Shorts dan dipindah ke tab Dilewati.' );
 	}
 
 	public static function handle_save_transcript(): void {
@@ -233,18 +256,19 @@ class Admin {
 			<div class="ss-job__meta">
 				<div><span>Run berikutnya</span><strong data-ss="next"><?php echo esc_html( $next ? wp_date( 'D, d M Y H:i', $next ) : '-' ); ?></strong></div>
 				<div><span>Run terakhir</span><strong data-ss="last"><?php echo esc_html( $last ? wp_date( 'D, d M Y H:i', $last ) : '-' ); ?></strong></div>
-				<div><span>Token AI bulan ini</span><strong><?php echo esc_html( number_format_i18n( $usage['in'] + $usage['out'] ) . ( $budget ? ' / ' . number_format_i18n( $budget ) : '' ) . ( Usage::exceeded() ? ' (batas tercapai)' : '' ) ); ?></strong></div>
+				<div><span>Token AI bulan ini</span><strong data-ss="tokens"><?php echo esc_html( number_format_i18n( $usage['in'] + $usage['out'] ) . ( $budget ? ' / ' . number_format_i18n( $budget ) : '' ) . ( Usage::exceeded() ? ' (batas tercapai)' : '' ) ); ?></strong></div>
 			</div>
 			<div class="ss-actions">
 				<button type="button" class="button button-primary" data-ss-run="0">Proses sekarang</button>
+				<button type="button" class="button" data-ss-fetch>Ambil data YouTube</button>
 				<button type="button" class="button" data-ss-run="1">Dry-run sekarang</button>
 				<button type="button" class="button" data-ss-complete-all title="Buat artikel untuk bahasa target yang belum ada pada video yang sudah terbit">Lengkapi bahasa yang belum ada</button>
-				<?php if ( $outdated ) : ?>
-					<button type="button" class="button" data-ss-process data-video="" data-mode="refresh" title="Menulis ulang isi artikel AI lama dengan prompt terbaru. Slug, status, kategori, dan tag tidak berubah.">Perbarui artikel lama ke prompt <?php echo esc_html( Prompt::VERSION ); ?> (<?php echo (int) $outdated; ?>)</button>
-				<?php endif; ?>
+				<button type="button" class="button" data-ss="outdated" data-ss-process data-video="" data-mode="refresh" title="Menulis ulang isi artikel AI lama dengan prompt terbaru. Slug, status, kategori, dan tag tidak berubah."<?php echo $outdated ? '' : ' hidden'; ?>>Perbarui artikel lama ke prompt <?php echo esc_html( Prompt::VERSION ); ?> (<?php echo (int) $outdated; ?>)</button>
 				<button type="button" class="button" data-ss-sync hidden>Jalankan langsung di halaman ini</button>
 			</div>
-			<p class="ss-help">Memproses video baru hari ini juga, tanpa menunggu jadwal mingguan, memakai pengaturan AI saat ini. Dry-run membuat artikel tapi tidak menerbitkannya. Untuk satu video, pakai tombol di daftar video (dengan AI atau tanpa AI). Batas "maks video per run" dan "maks terbit per hari" tetap berlaku.</p>
+			<p class="ss-help"><strong>Proses sekarang</strong>: cari video baru, ambil transkrip, tulis artikel<?php echo Settings::get( 'ai_enabled' ) ? ' dengan AI' : ' tanpa AI'; ?>, lalu <?php echo 'draft' === Settings::get( 'publish_mode' ) ? 'simpan sebagai draft' : 'terbitkan'; ?>. Maksimal <?php echo (int) Settings::get( 'max_videos_per_run' ); ?> video per klik.</p>
+			<p class="ss-help"><strong>Ambil data YouTube</strong>: hanya memperbarui daftar video dari semua channel (50 upload terbaru per channel) dan memeriksa ulang mana yang Shorts. Tidak membuat artikel, tidak memakai kredit Supadata atau token AI.</p>
+			<p class="ss-help"><strong>Dry-run sekarang</strong>: sama seperti Proses sekarang, tapi artikel tidak dibuat di WordPress. Kredit dan token tetap terpakai.</p>
 			<div class="ss-progress" role="progressbar" aria-label="Progres run" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden><div class="ss-progress__bar"></div></div>
 			<p class="ss-job__msg" data-ss="msg" role="status" aria-live="polite"></p>
 			<ul class="ss-loglist" data-ss="logs" aria-label="Log run terbaru"></ul>
@@ -295,6 +319,12 @@ class Admin {
 		echo '</div>';
 	}
 
+	/** Changes whenever a video row changes. The browser polls it and only reloads the list when it differs. */
+	public static function videos_rev(): string {
+		global $wpdb;
+		return md5( (string) wp_json_encode( $wpdb->get_results( 'SELECT status, COUNT(*) AS c, MAX(updated_at) AS u FROM ' . Db::table( 'videos' ) . ' GROUP BY status ORDER BY status', ARRAY_A ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL
+	}
+
 	public static function page_videos(): void {
 		global $wpdb;
 		$t     = Db::table( 'videos' );
@@ -302,6 +332,8 @@ class Admin {
 		$group = isset( $_GET['group'] ) ? sanitize_key( wp_unslash( $_GET['group'] ) ) : 'all'; // phpcs:ignore WordPress.Security.NonceVerification
 		$group = isset( self::GROUPS[ $group ] ) ? $group : 'all';
 		$paged = isset( $_GET['paged'] ) ? max( 1, (int) $_GET['paged'] ) : 1; // phpcs:ignore WordPress.Security.NonceVerification
+
+		$rev = self::videos_rev(); // Read before the rows, so a change in between triggers one more refresh instead of being missed.
 
 		// Counts per group.
 		$by_status = [];
@@ -322,6 +354,7 @@ class Admin {
 			$vals     = $statuses;
 		}
 		$total = $counts[ $group ];
+		$paged = min( $paged, max( 1, (int) ceil( $total / $per ) ) ); // The last page can disappear after a video moves to another tab.
 		$rows  = (array) $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$t}{$where} ORDER BY id DESC LIMIT %d OFFSET %d", array_merge( $vals, [ $per, ( $paged - 1 ) * $per ] ) ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
 
 		// Load every article post on this page in one query, not one query per language badge (N+1).
@@ -338,7 +371,10 @@ class Admin {
 		self::hero( 'Shortsmith', 'Menempa YouTube Shorts menjadi artikel Indonesia dan Inggris.' );
 		self::job_card();
 
-		echo '<div class="ss-card"><div class="ss-card__head"><h2>Video</h2><span class="ss-help">Alur: transkrip &rarr; ' . ( Settings::get( 'ai_enabled' ) ? 'AI menulis artikel' : 'artikel langsung dari transkrip' ) . ' &rarr; quality gate &rarr; terbit &middot; Transkrip: ' . ( Settings::get( 'supadata_api_key' ) ? 'Supadata' : 'belum dikonfigurasi' ) . '</span></div>';
+		echo '<div class="ss-card"><div class="ss-card__head"><h2>Video</h2><span class="ss-help">Alur: transkrip &rarr; ' . ( Settings::get( 'ai_enabled' ) ? 'AI menulis artikel' : 'artikel langsung dari transkrip' ) . ' &rarr; quality gate &rarr; terbit &middot; Transkrip: ' . ( Settings::get( 'supadata_api_key' ) ? 'Supadata' : 'belum dikonfigurasi' ) . '</span><span class="ss-help ss-live" data-ss="live"></span></div>';
+
+		// admin.js replaces the changed parts of this element with a freshly rendered copy of the same page.
+		echo '<div id="ss-videos" tabindex="-1" data-rev="' . esc_attr( $rev ) . '">';
 
 		echo '<nav class="ss-filters" aria-label="Filter status video">';
 		foreach ( self::GROUP_LABELS as $g => $lbl ) {
@@ -352,14 +388,14 @@ class Admin {
 		echo '<div class="ss-tablewrap"><table class="ss-table ss-table--videos"><colgroup><col class="c-video"><col class="c-status"><col class="c-trans"><col class="c-posts"><col class="c-ai"><col class="c-act"></colgroup>';
 		echo '<thead><tr><th>Video</th><th>Status</th><th>Transkrip</th><th>Artikel</th><th>AI dan token</th><th>Aksi</th></tr></thead><tbody>';
 		if ( ! $rows ) {
-			echo '<tr><td colspan="6" class="ss-empty"><strong>Belum ada video di kelompok ini.</strong><br>Isi channel dan API key di Pengaturan, lalu klik "Proses sekarang" di atas.</td></tr>';
+			echo '<tr data-key="empty"><td colspan="6" class="ss-empty"><strong>Belum ada video di kelompok ini.</strong><br>Isi channel dan API key di Pengaturan, lalu klik "Ambil data YouTube" di atas.</td></tr>';
 		}
 		foreach ( $rows as $r ) {
 			self::video_row( $r, $targets );
 		}
 		echo '</tbody></table></div>';
 		self::pager( $total, $per, $paged, [ 'page' => 'shortsmith', 'group' => $group ] );
-		echo '</div></div>';
+		echo '</div></div></div>';
 	}
 
 	private static function video_row( array $r, array $targets ): void {
@@ -371,7 +407,7 @@ class Admin {
 		$posts       = Languages::posts_map( $r );
 		$missing     = $posts ? Languages::missing( $targets, $posts ) : [];
 
-		echo '<tr class="ss-tr">';
+		echo '<tr class="ss-tr" data-key="' . esc_attr( $vid ) . '">';
 
 		// Video.
 		echo '<td data-label="Video"><div class="ss-vcell"><a class="ss-vthumb" tabindex="-1" aria-hidden="true" href="' . esc_url( Youtube::shorts_url( $vid ) ) . '" target="_blank" rel="noopener"><img src="' . esc_url( "https://i.ytimg.com/vi/{$vid}/mqdefault.jpg" ) . '" alt="" loading="lazy" decoding="async" width="56" height="56"></a>';
@@ -437,6 +473,11 @@ class Admin {
 			echo '<button type="button" class="button button-small" data-ss-process data-video="' . esc_attr( $vid ) . '" data-mode="plain">Buat artikel tanpa AI</button>';
 			echo '<button type="button" class="button button-small" data-ss-process data-video="' . esc_attr( $vid ) . '" data-mode="ai" data-dry="1">Dry-run</button>';
 		}
+		if ( $processable ) {
+			$skipped = 'skipped' === $status;
+			self::form_open( 'mark_type' );
+			echo '<input type="hidden" name="video_id" value="' . esc_attr( $vid ) . '"><input type="hidden" name="is_short" value="' . ( $skipped ? '1' : '0' ) . '"><button class="button button-small">' . ( $skipped ? 'Tandai sebagai Shorts' : 'Tandai bukan Shorts' ) . '</button></form>';
+		}
 		if ( in_array( $status, [ 'published', 'scheduled' ], true ) ) {
 			self::form_open( 'to_draft' );
 			echo '<input type="hidden" name="video_id" value="' . esc_attr( $vid ) . '"><button class="button button-small">Tarik ke draft</button></form>';
@@ -455,7 +496,7 @@ class Admin {
 
 		// Detail row: dry-run result and transcript.
 		if ( $transcript || $processable || ( 'dryrun' === $status && ! empty( $r['payload'] ) ) ) {
-			echo '<tr class="ss-tr-sub"><td colspan="6">';
+			echo '<tr class="ss-tr-sub" data-key="' . esc_attr( $vid ) . ':sub"><td colspan="6">';
 			if ( 'dryrun' === $status && ! empty( $r['payload'] ) ) {
 				self::payload_preview( (string) $r['payload'] );
 			}

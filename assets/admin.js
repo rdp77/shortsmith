@@ -181,6 +181,13 @@
 		bar: $('.ss-progress__bar', job), wrap: $('.ss-progress', job), sync: $('[data-ss-sync]', job)
 	};
 	var timer = null;
+	var loopId = 0;
+	var note = ''; // Result of the last click. Stays visible while idle, instead of the generic "last run" text.
+
+	function say(text) {
+		note = text;
+		if (el.msg.textContent !== text) { el.msg.textContent = text; }
+	}
 	var lastReq = { dry: '0', video_id: '', mode: '', langs: '' };
 
 	function localTime(s) {
@@ -213,7 +220,8 @@
 		} else if (!d.queued) {
 			el.sync.hidden = true;
 		}
-		el.msg.textContent = msg;
+		if (!active && note) { msg = note; }
+		if (el.msg.textContent !== msg) { el.msg.textContent = msg; }
 
 		el.next.textContent = d.next_run;
 		el.last.textContent = d.last_run;
@@ -240,6 +248,7 @@
 	function poll() {
 		return post({ action: 'shortsmith_progress' }).then(function (res) {
 			if (!res || !res.success) { throw new Error('Status job tidak bisa dibaca. Muat ulang halaman.'); }
+			if (list && res.data.rev !== list.dataset.rev) { refreshList(); }
 			return render(res.data);
 		}).catch(function (err) {
 			el.state.className = 'ss-badge ss-badge--danger';
@@ -249,30 +258,227 @@
 		});
 	}
 
+	// Polls fast during a job. The video list keeps polling slowly while idle, so cron runs show up too.
 	function loop() {
 		clearTimeout(timer);
-		poll().then(function (active) { if (active) { timer = setTimeout(loop, 3000); } });
+		var id = ++loopId; // A newer loop() call replaces this one, even while its request is still open.
+		poll().then(function (active) {
+			if (id !== loopId) { return; }
+			if (active) { timer = setTimeout(loop, 3000); } else if (list && !document.hidden) { timer = setTimeout(loop, 15000); }
+		});
+	}
+
+	/* ---------- Live video list: fetch the same page, then swap only what changed ---------- */
+	var list = $('#ss-videos');
+	var live = $('[data-ss=live]');
+	var listReq = 0;
+	var userBusy = false; // A click by the user always wins over an automatic refresh.
+
+	// The referer field differs per URL and is set on submit, so it does not count as a change.
+	function rowSource(row) { return row.outerHTML.replace(/(name="_wp_http_referer" value=")[^"]*/g, '$1'); }
+
+	function isDirty(root) {
+		return $$('textarea', root).some(function (t) { return t.value !== t.defaultValue; });
+	}
+
+	/** Runs swap() and puts keyboard focus back on the same control (same position) when it was replaced. */
+	function keepFocus(oldBox, swap) {
+		var sel = 'a,button,summary,textarea';
+		var i = $$(sel, oldBox).indexOf(document.activeElement);
+		var newBox = swap();
+		if (i < 0) { return; }
+		var target = newBox && $$(sel, newBox)[i];
+		(target || list).focus({ preventScroll: true });
+	}
+
+	function swapRow(oldRow, newRow) {
+		var was = $$('details', oldRow), now = $$('details', newRow);
+		if (was.length === now.length) { now.forEach(function (d, i) { d.open = was[i].open; }); }
+		keepFocus(oldRow, function () { oldRow.replaceWith(newRow); return newRow; });
+	}
+
+	function applyRows(newBody) {
+		var body = $('tbody', list);
+		var old = {};
+		$$('tr[data-key]', body).forEach(function (r) { old[r.dataset.key] = r; });
+		var rows = $$('tr[data-key]', newBody).map(function (r) {
+			var row = document.importNode(r, true);
+			row.ssSource = rowSource(r);
+			var prev = old[r.dataset.key];
+			delete old[r.dataset.key];
+			if (!prev) { return row; }
+			// Unchanged, or the user is typing a transcript here: keep the row as it is.
+			if (prev.ssSource === row.ssSource || isDirty(prev)) { return prev; }
+			swapRow(prev, row);
+			return row;
+		});
+		Object.keys(old).forEach(function (k) { keepFocus(old[k], function () { old[k].remove(); return null; }); });
+		rows.forEach(function (row, i) {
+			if (body.children[i] !== row) { body.insertBefore(row, body.children[i] || null); }
+		});
+	}
+
+	/** Returns false when the HTML is not the video page (login page, error page). */
+	function applyPage(html) {
+		var doc = new DOMParser().parseFromString(html, 'text/html');
+		var fresh = $('#ss-videos', doc);
+		if (!fresh) { return false; }
+		applyRows($('tbody', fresh));
+		['.ss-filters', '.ss-pager'].forEach(function (sel) {
+			var a = $(sel, list), b = $(sel, fresh);
+			if (a.innerHTML !== b.innerHTML) { keepFocus(a, function () { a.innerHTML = b.innerHTML; return a; }); }
+		});
+		list.dataset.rev = fresh.dataset.rev;
+		['tokens', 'outdated'].forEach(function (k) {
+			var a = $('[data-ss=' + k + ']', job), b = $('[data-ss=' + k + ']', doc);
+			if (a && b) { a.textContent = b.textContent; a.hidden = b.hidden; }
+		});
+		live.textContent = 'Live, diperbarui ' + new Date().toLocaleTimeString();
+		var n = $('.ss-notice', doc);
+		return { notice: n ? n.textContent.trim() : '' };
+	}
+
+	function requestPage(url, opts) {
+		var id = ++listReq;
+		return fetch(url, Object.assign({ credentials: 'same-origin', cache: 'no-store' }, opts || {})).then(function (r) {
+			return r.text();
+		}).then(function (html) {
+			if (id !== listReq) { return null; } // A newer request replaced this one.
+			var page = applyPage(html);
+			if (!page) { throw new Error('Daftar video tidak bisa dibaca. Muat ulang halaman.'); }
+			return page;
+		});
+	}
+
+	function refreshList() {
+		if (!list || userBusy) { return Promise.resolve(); }
+		return requestPage(location.href).catch(function () { live.textContent = 'Gagal memperbarui daftar, dicoba lagi otomatis.'; });
+	}
+
+	/** Request started by the user: shows the loading state and blocks automatic refreshes until it is done. */
+	function userRequest(url, opts) {
+		userBusy = true;
+		list.setAttribute('aria-busy', 'true');
+		return requestPage(url, opts).then(function (page) {
+			userBusy = false;
+			list.removeAttribute('aria-busy');
+			return page;
+		}, function (err) {
+			userBusy = false;
+			list.removeAttribute('aria-busy');
+			throw err;
+		});
+	}
+
+	var toastTimer = null;
+	function toast(text) {
+		var t = $('.ss-toast');
+		if (!t) {
+			t = document.createElement('div');
+			t.className = 'ss-toast';
+			t.setAttribute('role', 'status');
+			$('.ss-wrap').appendChild(t);
+		}
+		t.textContent = text;
+		t.hidden = false;
+		clearTimeout(toastTimer);
+		toastTimer = setTimeout(function () { t.hidden = true; }, 6000);
+	}
+
+	if (list) {
+		$$('tr[data-key]', list).forEach(function (r) { r.ssSource = rowSource(r); });
+		live.textContent = 'Live';
+
+		// Filters and page numbers.
+		list.addEventListener('click', function (e) {
+			var a = e.target.closest('.ss-filters a, .ss-pager a');
+			if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) { return; }
+			e.preventDefault();
+			if (userBusy || (isDirty(list) && !confirm('Transkrip yang belum disimpan akan hilang. Lanjutkan?'))) { return; }
+			var url = a.href;
+			var pager = !!a.closest('.ss-pager');
+			userRequest(url).then(function () {
+				history.pushState(null, '', url);
+				if (pager) { list.scrollIntoView({ block: 'start' }); }
+			}).catch(function () { location.href = url; });
+		});
+		window.addEventListener('popstate', function () {
+			userRequest(location.href).catch(function () { location.reload(); });
+		});
+
+		// Row actions (draft, Shorts marking, transcript): the server answers with the updated page and a notice.
+		list.addEventListener('submit', function (e) {
+			e.preventDefault();
+			if (userBusy) { return; }
+			var f = e.target;
+			var btn = $('button', f);
+			var fd = new FormData(f);
+			fd.set('_wp_http_referer', location.pathname + location.search);
+			btn.disabled = true;
+			$$('textarea', f).forEach(function (t) { t.defaultValue = t.value; }); // Being saved, so no longer "unsaved".
+			userRequest(f.getAttribute('action'), { method: 'POST', body: fd }).then(function (page) {
+				if (page && page.notice) { toast(page.notice); }
+			}).catch(function (err) {
+				$$('textarea', f).forEach(function (t) { t.defaultValue = ''; });
+				toast('Aksi gagal: ' + err.message);
+			}).then(function () { btn.disabled = false; });
+		});
+
+		document.addEventListener('visibilitychange', function () { if (!document.hidden) { loop(); } });
 	}
 
 	function start(req, btnsToLock) {
 		lastReq = req;
 		var buttons = btnsToLock || [];
 		buttons.forEach(function (x) { x.disabled = true; });
-		el.msg.textContent = 'Mengirim permintaan...';
+		say('Mengirim permintaan...');
 		job.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
 		var data = { action: 'shortsmith_run_start', dry: req.dry, video_id: req.video_id, mode: req.mode, langs: req.langs || '' };
 		post(data).then(function (res) {
-			if (!res.success) { el.msg.textContent = 'Permintaan ditolak.'; return; }
-			if (res.data.started === false) { el.msg.textContent = res.data.message; return; }
+			if (!res.success) { say('Permintaan ditolak.'); return; }
+			if (res.data.started === false) { say(res.data.message); return; }
+			note = '';
 			loop();
-		}).catch(function (err) { el.msg.textContent = err.message; })
+		}).catch(function (err) { say(err.message); })
 			.then(function () { buttons.forEach(function (x) { x.disabled = false; }); });
 	}
 
 	$$('[data-ss-run]', job).forEach(function (b) {
 		b.addEventListener('click', function () {
 			start({ dry: b.dataset.ssRun, video_id: '', mode: '', langs: '' }, $$('button', job));
+		});
+	});
+
+	// Refresh the video list from every channel. Runs in short requests, repeated until the server says "done".
+	var fetchBtn = $('[data-ss-fetch]', job);
+	fetchBtn.addEventListener('click', function () {
+		var buttons = $$('button', job);
+		var total = {};
+		buttons.forEach(function (x) { x.disabled = true; });
+		say('Mengambil data YouTube...');
+
+		function step(since) {
+			loop();
+			return post({ action: 'shortsmith_fetch_videos', since: since }).then(function (res) {
+				if (!res || !res.success) { throw new Error((res && res.data && res.data.message) || 'Permintaan ditolak.'); }
+				var d = res.data;
+				Object.keys(d.stats).forEach(function (k) {
+					total[k] = k === 'failed_channels' ? d.stats[k] : (total[k] || 0) + d.stats[k];
+				});
+				return d.done ? d : step(d.since);
+			});
+		}
+
+		step('').then(function (d) {
+			var text = (total.new_shorts || 0) + ' Shorts baru, ' + (total.not_shorts || 0) + ' bukan Shorts, ' + (total.corrected || 0) + ' video lama dikoreksi.';
+			if (total.failed_channels) { text += ' ' + total.failed_channels + ' channel gagal, lihat log.'; }
+			if (!d.ok) { text = 'Gagal mengambil data YouTube, lihat log di bawah. ' + text; }
+			return text;
+		}).catch(function (err) { return err.message; }).then(function (text) {
+			buttons.forEach(function (x) { x.disabled = false; });
+			say(text);
+			loop();
 		});
 	});
 
@@ -299,8 +505,7 @@
 		b.disabled = true;
 		b.textContent = 'Mengambil...';
 		post({ action: 'shortsmith_fetch_transcript', video_id: b.dataset.video }).then(function (res) {
-			if (res && res.success && res.data.ok) { location.reload(); return; }
-			alert((res && res.data && res.data.lines ? res.data.lines.join('\n') : 'Gagal mengambil transkrip.'));
+			if (res && res.success && res.data.ok) { toast('Transkrip disimpan.'); refreshList(); } else { alert((res && res.data && res.data.lines ? res.data.lines.join('\n') : 'Gagal mengambil transkrip.')); }
 			b.disabled = false; b.textContent = old;
 		}).catch(function (err) { alert(err.message); b.disabled = false; b.textContent = old; });
 	});
@@ -315,17 +520,18 @@
 		post({ action: 'shortsmith_repair_polylang', video_id: b.dataset.video }).then(function (res) {
 			var d = res && res.data;
 			alert(d && d.lines ? d.title + '\n\n' + d.lines.join('\n') : 'Permintaan gagal.');
-			if (res && res.success && d.ok) { location.reload(); return; }
+			refreshList();
 			b.disabled = false; b.textContent = old;
 		}).catch(function (err) { alert(err.message); b.disabled = false; b.textContent = old; });
 	});
 
 	el.sync.addEventListener('click', function () {
 		el.sync.disabled = true;
+		note = '';
 		el.msg.textContent = 'Menjalankan langsung... jangan tutup halaman ini.';
 		loop();
 		post({ action: 'shortsmith_run_sync', dry: lastReq.dry, video_id: lastReq.video_id, mode: lastReq.mode, langs: lastReq.langs || '' }).then(function () { loop(); })
-			.catch(function (err) { el.msg.textContent = err.message + ' (run mungkin tetap berjalan di server; cek Log)'; })
+			.catch(function (err) { say(err.message + ' (run mungkin tetap berjalan di server; cek Log)'); })
 			.then(function () { el.sync.disabled = false; });
 	});
 

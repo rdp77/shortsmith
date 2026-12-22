@@ -15,6 +15,9 @@ class Pipeline {
 	 */
 	const REQUEST_BUDGET = 120;
 
+	/** Same idea for fetch(), which answers the browser directly, so it must stay below common 60 second proxy limits. */
+	const FETCH_BUDGET = 25;
+
 	private Duplicate_Detector $dups;
 	private Publisher $publisher;
 
@@ -46,15 +49,16 @@ class Pipeline {
 			function ( array &$stats ) use ( $dry, $only, $use_ai, $limit, $since, $fresh, &$next ): bool {
 				$this->recover_stuck();
 				$ai_now = $use_ai ?? ! empty( Settings::get( 'ai_enabled' ) );
-				$start  = '' !== $since ? $since : Db::now();
 				Logger::info( 'run_start', ( $dry ? 'Dry-run' : 'Run' ) . ( $only ? " untuk video {$only}" : '' ) . ( '' !== $since ? ' (lanjutan)' : '' ) . ( $ai_now ? ' (dengan AI)' : ' (tanpa AI)' ) . ' dimulai.' );
 
 				$ok = true;
 				if ( $fresh ) {
 					Progress::merge( [ 'message' => 'Mengambil daftar upload YouTube dan mendeteksi video baru...' ] );
-					$this->recheck_shorts();
-					$ok = $this->discover();
+					$found = []; // Only fetch() reports these counts.
+					$this->recheck_shorts( $found, Db::now() );
+					$ok = $this->discover( $found );
 				}
+				$start = '' !== $since ? $since : Db::now(); // After the recheck, which also touches updated_at.
 
 				$queue = $this->queue( $only, $limit, $since );
 				Progress::merge( [ 'total' => count( $queue ), 'message' => $queue ? 'Memproses antrean...' : 'Tidak ada video untuk diproses.' ] );
@@ -100,6 +104,35 @@ class Pipeline {
 		return $stats;
 	}
 
+	/**
+	 * Only refresh the video list (all channels, plus the Shorts recheck): no transcript, no AI, no posts.
+	 * Works for FETCH_BUDGET seconds; the caller repeats with the returned "since" until "done".
+	 *
+	 * @param string $since Start of the first call (UTC), so a video without a clear answer is rechecked only once.
+	 * @return array{ok:bool,done:bool,since:string,stats:array<string,int>}
+	 */
+	public function fetch( string $since = '' ): array {
+		$since = '' !== $since ? $since : Db::now();
+		$done  = true;
+
+		[ $stats, $ok ] = $this->locked(
+			'fetch',
+			false,
+			'',
+			function ( array &$stats ) use ( $since, &$done ): bool {
+				$deadline = time() + self::FETCH_BUDGET;
+				Progress::merge( [ 'message' => 'Memeriksa ulang jenis video lama...' ] );
+				$done = $this->recheck_shorts( $stats, $since, $deadline );
+				if ( ! $done ) {
+					return true;
+				}
+				Progress::merge( [ 'message' => 'Mengambil daftar video dari semua channel...' ] );
+				return $this->discover( $stats, $deadline, $done );
+			}
+		);
+		return [ 'ok' => $ok, 'done' => $done || ! $ok, 'since' => $since, 'stats' => $stats ];
+	}
+
 	/** WP-CLI has no request timeout, so it processes the whole queue in one go. */
 	private function out_of_time( int $began ): bool {
 		return ! ( defined( 'WP_CLI' ) && WP_CLI ) && time() - $began >= self::REQUEST_BUDGET;
@@ -108,7 +141,7 @@ class Pipeline {
 	/**
 	 * Run $work under the run lock, with the same progress and crash handling for every job kind.
 	 *
-	 * @param string                        $kind run | complete | refresh (used in the log event name).
+	 * @param string                        $kind run | fetch | complete | refresh (used in the log event name).
 	 * @param callable(array &$stats): bool $work Returns false when unsuccessful.
 	 * @return array{0:array<string,int>,1:bool} [stats, success]
 	 */
@@ -125,7 +158,7 @@ class Pipeline {
 		try {
 			$ok = $work( $stats );
 		} catch ( \Throwable $e ) {
-			$label = [ 'complete' => 'Melengkapi bahasa', 'refresh' => 'Memperbarui artikel' ][ $kind ] ?? 'Run';
+			$label = [ 'fetch' => 'Mengambil data YouTube', 'complete' => 'Melengkapi bahasa', 'refresh' => 'Memperbarui artikel' ][ $kind ] ?? 'Run';
 			Notifier::error( "{$kind}_crashed", "{$label} berhenti karena error tak terduga: " . $e->getMessage(), Logger::exception_context( $e, [ 'stats' => $stats ] ), $only );
 		} finally {
 			Lock::release();
@@ -152,8 +185,12 @@ class Pipeline {
 	/**
 	 * Find new videos, store them as pending rows (Shorts) or skipped (not Shorts).
 	 * Source: the latest uploads of every channel in the settings.
+	 *
+	 * @param array<string,int> $stats    Counts: new_shorts, not_shorts, failed_channels.
+	 * @param int               $deadline Stop after this time; the videos left are found again by the next call.
+	 * @param bool              $done     Set to false when the deadline stopped the work.
 	 */
-	private function discover(): bool {
+	private function discover( array &$stats, int $deadline = PHP_INT_MAX, bool &$done = true ): bool {
 		global $wpdb;
 		$s = Settings::all();
 
@@ -169,7 +206,7 @@ class Pipeline {
 			try {
 				$feed += array_column( Youtube::fetch_channel( $channel, (string) $s['youtube_api_key'] ), null, 'video_id' );
 			} catch ( \Throwable $e ) {
-				++$failed; // One broken channel must not stop the others.
+				$stats['failed_channels'] = ++$failed; // One broken channel must not stop the others.
 				Notifier::error( 'feed_failed', "Daftar video channel {$channel} gagal diambil: " . $e->getMessage(), Logger::exception_context( $e, [ 'channel' => $channel ] ) );
 			}
 		}
@@ -191,7 +228,13 @@ class Pipeline {
 			return false;
 		}
 
+		// Listing many channels can use up the budget. Always leave time to store some videos, or the caller would repeat forever.
+		$deadline = max( $deadline, time() + 10 );
 		foreach ( $new as $v ) {
+			if ( time() >= $deadline ) {
+				$done = false;
+				break;
+			}
 			$id  = $v['video_id'];
 			$det = $details[ $id ] ?? null;
 			if ( ! $det ) {
@@ -224,6 +267,8 @@ class Pipeline {
 				Logger::error( 'video_insert_failed', 'Video baru gagal disimpan ke database, akan dicoba lagi di run berikutnya.', $id, [ 'db_error' => $wpdb->last_error, 'title' => $title ] );
 				continue;
 			}
+			$kind           = $is_short ? 'new_shorts' : 'not_shorts';
+			$stats[ $kind ] = ( $stats[ $kind ] ?? 0 ) + 1;
 			Logger::info( $is_short ? 'video_found' : 'video_skipped', $is_short ? 'Shorts baru ditemukan.' : "Dilewati: bukan Shorts (durasi {$det['duration']} detik).", $id );
 		}
 		return true;
@@ -232,23 +277,35 @@ class Pipeline {
 	/**
 	 * Confirm videos whose type was only guessed (stored before v0.8.1, or YouTube gave no answer) and move them to
 	 * the right status. Videos that already have an article or a dry-run result are left alone.
+	 *
+	 * @param array<string,int> $stats    Count: corrected.
+	 * @param string            $since    Rows touched after this time (UTC) were already tried and are not picked up again.
+	 * @param int               $deadline Stop after this time.
+	 * @return bool false when rows are left for the next call.
 	 */
-	private function recheck_shorts(): void {
+	private function recheck_shorts( array &$stats, string $since, int $deadline = PHP_INT_MAX ): bool {
 		global $wpdb;
-		$rows = (array) $wpdb->get_results( 'SELECT id, video_id, status, duration_seconds FROM ' . Db::table( 'videos' ) . " WHERE is_short IS NULL AND status IN ('pending','failed','needs_transcript','skipped') ORDER BY published_at ASC, id ASC LIMIT 50", ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
+		$limit = 50;
+		$rows = (array) $wpdb->get_results( $wpdb->prepare( 'SELECT id, video_id, status, duration_seconds FROM ' . Db::table( 'videos' ) . " WHERE is_short IS NULL AND status IN ('pending','failed','needs_transcript','skipped') AND updated_at <= %s ORDER BY published_at ASC, id ASC LIMIT %d", $since, $limit ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
 		foreach ( $rows as $row ) {
+			if ( time() >= $deadline ) {
+				return false;
+			}
 			$duration = (int) $row['duration_seconds'];
 			$is_short = Youtube::probe_short( (string) $row['video_id'], $duration );
 			if ( null === $is_short ) {
+				$this->update( (int) $row['id'], [] ); // Only updated_at, so this call series does not try it again.
 				continue;
 			}
 			$data = [ 'is_short' => (int) $is_short ];
 			if ( $is_short === ( 'skipped' === $row['status'] ) ) { // The stored status contradicts YouTube.
 				$data += [ 'status' => $is_short ? 'pending' : 'skipped', 'error' => $is_short ? null : "Bukan Shorts (durasi {$duration} detik)." ];
+				$stats['corrected'] = ( $stats['corrected'] ?? 0 ) + 1;
 				Logger::info( 'type_corrected', $is_short ? 'Ternyata Shorts, masuk antrean.' : 'Ternyata bukan Shorts, dilewati.', (string) $row['video_id'] );
 			}
 			$this->update( (int) $row['id'], $data );
 		}
+		return count( $rows ) < $limit;
 	}
 
 	private function queue( string $only, int $limit = 0, string $since = '' ): array {

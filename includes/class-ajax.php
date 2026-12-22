@@ -11,7 +11,7 @@ class Ajax {
 	const NONCE = 'shortsmith_ajax';
 
 	public static function boot(): void {
-		foreach ( [ 'test_ai', 'test_youtube', 'test_supadata', 'test_mail', 'run_start', 'run_sync', 'progress', 'reveal_secret', 'fetch_transcript', 'test_polylang', 'repair_polylang', 'list_models' ] as $a ) {
+		foreach ( [ 'test_ai', 'test_youtube', 'test_supadata', 'test_mail', 'run_start', 'run_sync', 'fetch_videos', 'progress', 'reveal_secret', 'fetch_transcript', 'test_polylang', 'repair_polylang', 'list_models' ] as $a ) {
 			add_action( 'wp_ajax_shortsmith_' . $a, [ self::class, 'handle_' . $a ] );
 		}
 	}
@@ -515,6 +515,16 @@ class Ajax {
 		wp_send_json_success( [ 'stats' => $stats ] );
 	}
 
+	/** Refreshes the video list in this request, without WP-Cron. The browser repeats the call until "done". */
+	public static function handle_fetch_videos(): void {
+		self::guard();
+		if ( Lock::held() ) {
+			wp_send_json_error( [ 'message' => 'Job lain sedang berjalan. Tunggu sampai selesai, lalu coba lagi.' ] );
+		}
+		$since = sanitize_text_field( wp_unslash( $_POST['since'] ?? '' ) ); // phpcs:ignore WordPress.Security.NonceVerification
+		wp_send_json_success( ( new Pipeline() )->fetch( preg_match( '/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/', $since ) ? $since : '' ) );
+	}
+
 	public static function handle_progress(): void {
 		global $wpdb;
 		self::guard();
@@ -540,6 +550,7 @@ class Ajax {
 				'stats'     => (object) $p['stats'],
 				'logs'      => $logs,
 				'next_run'  => $next ? wp_date( 'D, d M Y H:i', $next ) : '-',
+				'rev'       => Admin::videos_rev(),
 				'last_run'  => $last ? wp_date( 'D, d M Y H:i', $last ) : '-',
 			]
 		);

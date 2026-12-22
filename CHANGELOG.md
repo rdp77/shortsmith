@@ -2,6 +2,29 @@
 
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
+## [0.11.0] - 2026-12-22
+
+### Changed
+- **Halaman Video live tanpa reload.** Daftar, jumlah per tab, dan pemakaian token diperbarui sendiri: tiap 3 detik saat job berjalan, tiap 15 detik saat idle (termasuk run dari cron). Hanya baris yang berubah yang diganti, jadi transkrip yang sedang diketik tidak hilang.
+- Filter, nomor halaman, dan aksi per video (tarik ke draft, tandai Shorts, simpan dan ambil transkrip) berjalan tanpa memuat ulang halaman.
+
+## [0.10.0] - 2026-12-22
+
+### Added
+- Tombol **Tandai bukan Shorts** di daftar video: memindahkan video ke tab **Dilewati**. Di tab itu ada **Tandai sebagai Shorts** untuk mengembalikannya ke antrean. Pilihan manual tidak ditimpa pemeriksaan otomatis.
+
+### Changed
+- Setelah aksi di daftar video, halaman kembali ke tab dan nomor halaman yang sama.
+
+## [0.9.0] - 2026-12-22
+
+### Added
+- Tombol **Ambil data YouTube** di kartu Job: memperbarui daftar video dari semua channel dan memeriksa ulang mana yang Shorts, langsung tanpa menunggu cron. Tidak membuat artikel dan tidak memakai kredit Supadata atau token AI.
+- Penjelasan fungsi tiap tombol utama di kartu Job.
+
+### Fixed
+- Warna hover tombol kuning (Proses sekarang, Simpan pengaturan) hilang karena token warnanya menunjuk ke dirinya sendiri. Hover tombol lain di permukaan gelap kini lebih jelas.
+
 ## [0.8.1] - 2026-12-22
 
 ### Fixed
