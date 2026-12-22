@@ -30,6 +30,7 @@ class Notifier {
 			return;
 		}
 		$phpmailer->isSMTP();
+		$phpmailer->Timeout  = 20; // Default 300: an unreachable SMTP server would block a run for minutes per email.
 		$phpmailer->Host     = (string) $s['smtp_host'];
 		$phpmailer->Port     = (int) $s['smtp_port'];
 		$phpmailer->SMTPAuth = '' !== $s['smtp_user'];
@@ -111,6 +112,7 @@ class Notifier {
 	}
 
 	private static function send( string $subject, string $body ): bool {
+		Lock::touch();
 		return (bool) wp_mail( Settings::recipient(), $subject, $body );
 	}
 }

@@ -2,6 +2,21 @@
 
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
+## [0.14.2] - 2026-12-22
+
+### Fixed
+- Artikel ganda bila proses mati tepat setelah artikel dibuat. Artikel yang sudah ada kini dipakai, tidak ditulis ulang.
+- Video tidak bisa dibuatkan artikel lagi setelah artikelnya dihapus permanen di WordPress.
+- **Perbarui artikel lama** dan **Lengkapi bahasa** berhenti di video yang sama bila video itu selalu gagal. Kini yang terakhir dicoba pindah ke belakang.
+- Membatalkan job dari antrean membuat video berstatus Menunggu, lalu diterbitkan oleh run berikutnya.
+- Jawaban AI dengan JSON rusak langsung dianggap gagal. Kini diminta ulang sekali.
+- Gangguan sementara Supadata (429 atau 5xx) membuat video menunggu tindakan manual. Kini dicoba ulang otomatis.
+- Artikel dari cron tidak punya penulis. Kini memakai administrator pertama.
+- Batas terbit harian di atas 5 menjadwalkan sebagian artikel lewat tengah malam.
+- Status job tetap menampilkan langkah terakhir setelah prosesnya mati.
+- Server SMTP yang tidak merespons menahan job sampai 5 menit per email (sekarang 20 detik).
+- Tanggal terjadwal yang diubah di WordPress tidak ikut berubah di daftar video.
+
 ## [0.14.1] - 2026-12-22
 
 ### Fixed

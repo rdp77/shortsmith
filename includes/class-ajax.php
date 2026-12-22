@@ -376,12 +376,12 @@ class Ajax {
 	/* ---------- Job ---------- */
 
 	/** Videos that may be processed directly from the list (no article yet). */
-	// "processing" is included for rows left over from a dead process; prepare_video() refuses it while a run is alive.
+	// "processing" is included for rows left over from a dead process; check_video() refuses it while a run is alive.
 	const PROCESSABLE = [ 'pending', 'processing', 'failed', 'needs_transcript', 'dryrun', 'duplicate', 'skipped' ];
 
-	/** A skipped video can still have articles (marked "not Shorts" by hand): processing it again would duplicate them. */
+	/** Only videos without articles, whatever their status: processing one again would duplicate them. */
 	public static function can_process( string $status, array $posts ): bool {
-		return in_array( $status, self::PROCESSABLE, true ) && ! ( 'skipped' === $status && $posts );
+		return ! $posts && in_array( $status, array_merge( self::PROCESSABLE, Post_Sync::SYNCED ), true );
 	}
 
 	/** @return array{0:string,1:string,2:string[]} [video_id, mode, langs]; mode: ai|plain|complete|refresh|'' */
@@ -392,8 +392,11 @@ class Ajax {
 		return [ (string) $vid, in_array( $mode, [ 'ai', 'plain', 'complete', 'refresh' ], true ) ? $mode : '', $langs ];
 	}
 
-	/** Prepares one video for reprocessing. Returns an error message, or '' when ready. */
-	private static function prepare_video( string $vid ): string {
+	/**
+	 * Validates a request for one video. Returns an error message or ''. The status only changes when the job starts:
+	 * otherwise cancelling the job would leave the video "pending" and the next run would publish it.
+	 */
+	private static function check_video( string $vid ): string {
 		global $wpdb;
 		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT status, posts_json, post_id_id, post_id_en FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', $vid ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
 		if ( ! $row ) {
@@ -405,7 +408,6 @@ class Ajax {
 		if ( ! self::can_process( (string) $row['status'], Languages::posts_map( $row ) ) ) {
 			return 'Video ini sudah punya artikel; edit artikelnya langsung, tarik ke draft, atau lengkapi bahasa yang belum ada.';
 		}
-		$wpdb->update( Db::table( 'videos' ), [ 'status' => 'pending', 'attempts' => 0, 'error' => null, 'updated_at' => Db::now() ], [ 'video_id' => $vid ] );
 		return '';
 	}
 
@@ -457,7 +459,7 @@ class Ajax {
 			$err = self::check_refresh( $vid );
 			$job = [ 'kind' => 'refresh' ];
 		} else {
-			$err = '' !== $vid ? self::prepare_video( $vid ) : '';
+			$err = '' !== $vid ? self::check_video( $vid ) : '';
 			$job = [ 'kind' => 'run', 'mode' => $mode, 'dry' => empty( $_POST['dry'] ) ? 0 : 1 ]; // phpcs:ignore WordPress.Security.NonceVerification
 		}
 		if ( '' !== $err ) {

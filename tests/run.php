@@ -307,6 +307,12 @@ t( 'process: skipped video without articles', Shortsmith\Ajax::can_process( 'ski
 t( 'process: skipped video with articles is blocked', Shortsmith\Ajax::can_process( 'skipped', [ 'id' => 5 ] ), false );
 t( 'process: published video is blocked', Shortsmith\Ajax::can_process( 'published', [ 'id' => 5 ] ), false );
 
+t( 'process: articles deleted in WordPress', Shortsmith\Ajax::can_process( 'drafted', [] ), true );
+
+// ---- Publisher::slot_minutes
+t( 'slot: 3 hours for a few articles', Shortsmith\Publisher::slot_minutes( 2 ), 180 );
+t( 'slot: 20 per day still end on the same day', 9 * 60 + 19 * Shortsmith\Publisher::slot_minutes( 20 ) < 24 * 60, true );
+
 // ---- Post_Sync::video_status
 t( 'post sync: one live language is enough', Shortsmith\Post_Sync::video_status( [ 'draft', 'publish' ] ), 'published' );
 t( 'post sync: scheduled', Shortsmith\Post_Sync::video_status( [ 'draft', 'future' ] ), 'scheduled' );

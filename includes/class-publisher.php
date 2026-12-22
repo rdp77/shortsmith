@@ -141,6 +141,7 @@ class Publisher {
 		$args = [
 			'post_type'   => 'post',
 			'post_status' => $status,
+			'post_author' => get_current_user_id() ?: self::default_author(),
 			'post_name'   => sanitize_title( '' !== $art['slug'] ? $art['slug'] : $art['title'] ),
 		] + $this->fields( $vid, $art, $lang_code, $lang_key, $tags );
 
@@ -183,6 +184,12 @@ class Publisher {
 			set_post_thumbnail( $post_id, $thumb );
 		}
 		return [ $post_id, $warn ];
+	}
+
+	/** Cron has no logged-in user, which would leave the article without an author: use the first administrator. */
+	private static function default_author(): int {
+		$ids = get_users( [ 'role' => 'administrator', 'orderby' => 'ID', 'number' => 1, 'fields' => 'ID' ] );
+		return (int) ( $ids[0] ?? 0 );
 	}
 
 	/** Record the model used on the post (called by Pipeline after publish). */
@@ -331,11 +338,16 @@ class Publisher {
 				if ( 0 === $i ) {
 					return 0 === $delay ? [ 'publish', $now ] : [ 'future', $earliest ];
 				}
-				return [ 'future', $day->setTime( 9, 0, 0 )->modify( '+' . ( $count * 3 ) . ' hours' ) ];
+				return [ 'future', $day->setTime( 9, 0, 0 )->modify( '+' . ( $count * self::slot_minutes( $per_day ) ) . ' minutes' ) ];
 			}
 			$day = $day->modify( '+1 day' );
 		}
 		return [ 'draft', null ];
+	}
+
+	/** Minutes between scheduled articles: 3 hours, or less when more must fit between 09:00 and 23:00. Pure function. */
+	public static function slot_minutes( int $per_day ): int {
+		return min( 180, intdiv( 14 * 60, max( 1, $per_day ) ) );
 	}
 
 	/** Download the thumbnail into the media library (not a hotlink). Failure does not stop publishing. */
@@ -345,6 +357,7 @@ class Publisher {
 		require_once ABSPATH . 'wp-admin/includes/image.php';
 
 		foreach ( [ 'maxresdefault', 'hqdefault' ] as $name ) {
+			Lock::touch();
 			$url  = "https://i.ytimg.com/vi/{$vid}/{$name}.jpg";
 			$head = wp_remote_head( $url, [ 'timeout' => 10 ] );
 			if ( is_wp_error( $head ) || 200 !== (int) wp_remote_retrieve_response_code( $head ) ) {

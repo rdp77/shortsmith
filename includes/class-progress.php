@@ -11,7 +11,8 @@ class Progress {
 	public static function get(): array {
 		$p = self::stored();
 		if ( $p['running'] && ! Lock::held() ) {
-			$p['running'] = false; // The process died before it could call finish().
+			// The process died before it could call finish().
+			$p = [ 'running' => false, 'message' => 'Job terakhir terhenti di tengah jalan (proses PHP mati). Klik "Proses sekarang" untuk melanjutkan video yang tersisa.' ] + $p;
 		}
 		return $p;
 	}

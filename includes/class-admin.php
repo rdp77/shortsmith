@@ -229,7 +229,7 @@ class Admin {
 		$posts = Languages::posts_map( $row );
 		$data = $is_short
 			? [ 'is_short' => 1, 'status' => $posts ? 'drafted' : 'pending', 'attempts' => 0, 'error' => null ]
-			: [ 'is_short' => 0, 'status' => 'skipped', 'error' => 'Ditandai manual: bukan Shorts.' ];
+			: [ 'is_short' => 0, 'status' => 'skipped', 'publish_at' => null, 'error' => 'Ditandai manual: bukan Shorts.' ];
 		// Matching the old status: a running job may have started on this video just now.
 		if ( ! $wpdb->update( Db::table( 'videos' ), $data + [ 'updated_at' => Db::now() ], [ 'video_id' => $vid, 'status' => $row['status'] ] ) ) {
 			self::back( 'shortsmith', 'Status video baru saja berubah. Coba lagi.' );

@@ -171,8 +171,8 @@ class Pipeline {
 			$label = [ 'fetch' => 'Mengambil data YouTube', 'complete' => 'Melengkapi bahasa', 'refresh' => 'Memperbarui artikel' ][ $kind ] ?? 'Run';
 			Notifier::error( "{$kind}_crashed", "{$label} berhenti karena error tak terduga: " . $e->getMessage(), Logger::exception_context( $e, [ 'stats' => $stats ] ), $only );
 		} finally {
+			Progress::finish( $stats, $ok ); // Before the release: "running" without a lock means the process died.
 			Lock::release();
-			Progress::finish( $stats, $ok );
 		}
 		return [ $stats, $ok ];
 	}
@@ -340,8 +340,11 @@ class Pipeline {
 	 */
 	private function still_wanted( string $vid, bool $requested ): ?array {
 		$row    = $this->row( $vid );
-		$wanted = $row && 'skipped' !== $row['status'] && Ajax::can_process( (string) $row['status'], Languages::posts_map( $row ) );
-		if ( $wanted && ( $requested || ! Jobs::has_video( $vid ) ) ) {
+		$wanted = $row && Ajax::can_process( (string) $row['status'], Languages::posts_map( $row ) );
+		if ( $wanted && $requested ) {
+			return [ 'attempts' => 0 ] + $row; // The admin asked for it, so earlier failures no longer count.
+		}
+		if ( $wanted && in_array( $row['status'], [ 'pending', 'failed' ], true ) && ! Jobs::has_video( $vid ) ) {
 			return $row;
 		}
 		Logger::info( 'video_not_processed', 'Tidak diproses: status video berubah, atau video punya job sendiri di antrean.', $vid );
@@ -353,6 +356,11 @@ class Pipeline {
 		$id  = (int) $row['id'];
 		$s   = Settings::all();
 		$ai  = $use_ai ?? ! empty( $s['ai_enabled'] );
+
+		$adopted = Post_Sync::adopt( $row );
+		if ( null !== $adopted ) {
+			return $adopted;
+		}
 
 		$this->update( $id, [ 'status' => 'processing', 'attempts' => (int) $row['attempts'] + 1, 'error' => null, 'ai_mode' => $ai ? 'ai' : 'plain' ] );
 
@@ -367,6 +375,9 @@ class Pipeline {
 			try {
 				$transcript = Transcripts::ensure( $row );
 			} catch ( \Throwable $e ) {
+				if ( 429 === $e->getCode() || $e->getCode() >= 500 ) {
+					throw $e; // Temporary: "failed" is retried by the next run, "needs_transcript" waits for the admin.
+				}
 				$transcript_e = $e->getMessage();
 				Logger::warning( 'transcript_failed', 'Transkrip gagal diambil: ' . $transcript_e, $vid, Logger::exception_context( $e, [ 'mode' => Settings::get( 'supadata_mode' ) ] ) );
 			}
@@ -577,8 +588,16 @@ class Pipeline {
 	private function generate( Provider $provider, array $row, string $transcript, int $min, array $langs, ?array $source = null ): array {
 		$opts    = [ 'langs' => $langs, 'source' => $source ];
 		$res     = $provider->generate( $row, $transcript, '', $opts );
-		$parsed  = Output_Parser::parse( $res['text'], $langs );
 		$usage   = $res['usage'];
+		try {
+			$parsed = Output_Parser::parse( $res['text'], $langs );
+		} catch ( \RuntimeException $e ) { // Models return broken JSON now and then; the same request usually works the second time.
+			Logger::warning( 'output_invalid', $e->getMessage() . ' Diminta ulang sekali.', (string) $row['video_id'] );
+			$res          = $provider->generate( $row, $transcript, '', $opts );
+			$usage['in']  += $res['usage']['in'];
+			$usage['out'] += $res['usage']['out'];
+			$parsed       = Output_Parser::parse( $res['text'], $langs );
+		}
 		$model   = $res['model'];
 		$issues  = $this->problems( $parsed, $min, (string) $row['title'] );
 		$rewrote = false;
@@ -641,8 +660,8 @@ class Pipeline {
 					$rows = array_filter( [ $this->row( $only ) ] );
 				} else {
 					// Skip heavy columns (transcript, payload): only needed for videos actually processed, fetched in complete_one().
-					$rows = (array) $wpdb->get_results( "SELECT id, video_id, title, posts_json, post_id_id, post_id_en FROM {$t} WHERE status IN ('published','scheduled','drafted') AND ( posts_json IS NOT NULL OR post_id_id > 0 OR post_id_en > 0 ) ORDER BY id DESC LIMIT 300", ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
-					$rows = array_values( array_filter( $rows, fn( $r ) => Languages::missing( $targets, Languages::posts_map( $r ) ) ) );
+					$rows = (array) $wpdb->get_results( "SELECT id, video_id, title, posts_json, post_id_id, post_id_en FROM {$t} WHERE status IN ('published','scheduled','drafted') AND ( posts_json IS NOT NULL OR post_id_id > 0 OR post_id_en > 0 ) ORDER BY updated_at ASC, id ASC", ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
+					$rows = array_values( array_filter( $rows, fn( $r ) => Languages::posts_map( $r ) && Languages::missing( $targets, Languages::posts_map( $r ) ) ) );
 					$rows = array_slice( $rows, 0, max( 1, (int) Settings::get( 'max_videos_per_run' ) ) );
 				}
 
@@ -773,10 +792,10 @@ class Pipeline {
 		return $stats;
 	}
 
-	/** AI-made videos with articles written by an older prompt version (oldest first). */
+	/** AI-made videos with articles written by an older prompt version. Last tried goes last, so failing ones never block the rest. */
 	public static function outdated( int $limit ): array {
 		global $wpdb;
-		return (array) $wpdb->get_results( $wpdb->prepare( 'SELECT id, video_id, title, posts_json, post_id_id, post_id_en FROM ' . Db::table( 'videos' ) . " WHERE status IN ('published','scheduled','drafted') AND model <> '' AND prompt_version <> %s ORDER BY id ASC LIMIT %d", Prompt::VERSION, $limit ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
+		return (array) $wpdb->get_results( $wpdb->prepare( 'SELECT id, video_id, title, posts_json, post_id_id, post_id_en FROM ' . Db::table( 'videos' ) . " WHERE status IN ('published','scheduled','drafted') AND model <> '' AND prompt_version <> %s ORDER BY updated_at ASC, id ASC LIMIT %d", Prompt::VERSION, $limit ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
 	}
 
 	public static function outdated_count(): int {
