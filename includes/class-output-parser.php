@@ -19,7 +19,7 @@ class Output_Parser {
 			}
 		}
 		if ( ! is_array( $data ) ) {
-			throw new \RuntimeException( 'Output AI bukan JSON valid.' );
+			throw new \RuntimeException( 'Output AI bukan JSON valid (' . json_last_error_msg() . ').' );
 		}
 		return self::normalize( $data, $langs );
 	}

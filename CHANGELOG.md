@@ -2,6 +2,14 @@
 
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
+## [0.15.1] - 2026-12-22
+
+### Fixed
+- Pesan "Bahasa gagal dibuat" pada hasil dry-run menyuruh memakai tombol yang tidak ada. Kini mengarahkan ke **Dry-run** atau **Buat artikel (AI)**.
+
+### Added
+- Jawaban AI yang tidak bisa dibaca kini dicatat utuh di halaman Log (event `output_invalid`), beserta alasan JSON-nya rusak.
+
 ## [0.15.0] - 2026-12-22
 
 ### Added

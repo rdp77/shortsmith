@@ -292,6 +292,20 @@ t( 'primary: transcript language when targeted', Pipeline::primary( 'en-US', [ '
 t( 'primary: first target otherwise', Pipeline::primary( 'ja', [ 'id', 'en' ] ), 'id' );
 t( 'primary first: order', Pipeline::primary_first( 'en', [ 'id', 'en', 'ms' ] ), [ 'en', 'id', 'ms' ] );
 
+// ---- v0.15.1: failed languages note and broken JSON reason
+$note_dry  = Pipeline::failed_languages_note( [ 'en' => 'Rusak' ], true );
+$note_live = Pipeline::failed_languages_note( [ 'en' => 'Rusak' ], false );
+t( 'failed languages: none = no note', Pipeline::failed_languages_note( [], true ), '' );
+t( 'failed languages: dry-run never points to the button that needs an article', str_contains( $note_dry, 'EN (Rusak)' ) && ! str_contains( $note_dry, 'Buat bahasa yang belum ada' ) && str_contains( $note_dry, 'Buat artikel (AI)' ), true );
+t( 'failed languages: published points to the button', str_contains( $note_live, 'EN (Rusak)' ) && str_contains( $note_live, 'Buat bahasa yang belum ada' ), true );
+$reason = '';
+try {
+	Output_Parser::parse( "{\"en\":{\"title\":\"a\nb\"}}", [ 'en' ] );
+} catch ( \RuntimeException $e ) {
+	$reason = $e->getMessage();
+}
+t( 'parser: broken JSON names the reason', str_contains( $reason, 'Control character error' ), true );
+
 // ---- v0.12: article title must differ from the video title
 $title_issue = fn( string $title, string $source, bool $strict = true ) => (bool) array_filter( Quality_Gate::check( [ 'title' => $title ] + $art_id, 'id', 120, $strict, $source ), fn( $m ) => str_contains( $m, 'judul video' ) );
 t( 'title: exact copy flagged', $title_issue( 'Judul fitur aman', 'Judul fitur aman' ), true );

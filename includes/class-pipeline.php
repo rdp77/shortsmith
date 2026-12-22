@@ -438,7 +438,8 @@ class Pipeline {
 				return 'duplicate';
 			}
 
-			$missing_note = $failed ? [ 'Bahasa gagal dibuat: ' . implode( ', ', array_map( fn( $l, $m ) => strtoupper( $l ) . " ({$m})", array_keys( $failed ), $failed ) ) . '. Pakai tombol "Buat bahasa yang belum ada".' ] : [];
+			$failed_note  = self::failed_languages_note( $failed, $dry );
+			$missing_note = '' !== $failed_note ? [ $failed_note ] : [];
 
 			if ( $dry ) {
 				$notes = array_merge( $soft, $missing_note );
@@ -487,6 +488,23 @@ class Pipeline {
 			);
 			return 'failed';
 		}
+	}
+
+	/**
+	 * Admin note about languages that could not be written. A dry-run stores no article, so the
+	 * "Buat bahasa yang belum ada" button does not exist there.
+	 *
+	 * @param array<string,string> $failed lang => error.
+	 */
+	public static function failed_languages_note( array $failed, bool $dry ): string {
+		if ( ! $failed ) {
+			return '';
+		}
+		$list = implode( ', ', array_map( fn( $l, $m ) => strtoupper( $l ) . " ({$m})", array_keys( $failed ), $failed ) );
+		$next = $dry
+			? 'Ulangi dengan tombol "Dry-run", atau langsung "Buat artikel (AI)": semua bahasa ditulis ulang.'
+			: 'Pakai tombol "Buat bahasa yang belum ada".';
+		return "Bahasa gagal dibuat: {$list}. {$next}";
 	}
 
 	/** Language written from the transcript: the transcript's language if it is a target, else the first target. */
@@ -590,13 +608,12 @@ class Pipeline {
 		$res     = $provider->generate( $row, $transcript, '', $opts );
 		$usage   = $res['usage'];
 		try {
-			$parsed = Output_Parser::parse( $res['text'], $langs );
+			$parsed = $this->parse_output( $res, $langs, $row );
 		} catch ( \RuntimeException $e ) { // Models return broken JSON now and then; the same request usually works the second time.
-			Logger::warning( 'output_invalid', $e->getMessage() . ' Diminta ulang sekali.', (string) $row['video_id'] );
 			$res          = $provider->generate( $row, $transcript, '', $opts );
 			$usage['in']  += $res['usage']['in'];
 			$usage['out'] += $res['usage']['out'];
-			$parsed       = Output_Parser::parse( $res['text'], $langs );
+			$parsed       = $this->parse_output( $res, $langs, $row );
 		}
 		$model   = $res['model'];
 		$issues  = $this->problems( $parsed, $min, (string) $row['title'] );
@@ -608,7 +625,7 @@ class Pipeline {
 			$feedback = 'Draf sebelumnya bermasalah: ' . implode( '; ', $issues ) . ".\nPerbaiki draf di bawah, jangan mulai dari nol: isi minimal {$min} kata (kembangkan bagian yang tipis sesuai aturan 1b, tambah bagian <h2> bila perlu), paragraf pembuka tanpa heading dengan focus keyword di kalimat pertama, focus keyword persis di judul, 4-6 bagian <h2>, <h3> hanya di dalam <h2>, FAQ 3-5 item, tanpa mengarang fakta spesifik.\n<draft>\n" . wp_json_encode( $parsed, JSON_UNESCAPED_UNICODE ) . "\n</draft>";
 			try {
 				$res2    = $provider->generate( $row, $transcript, $feedback, $opts );
-				$parsed2 = Output_Parser::parse( $res2['text'], $langs );
+				$parsed2 = $this->parse_output( $res2, $langs, $row );
 				$usage['in']  += $res2['usage']['in'];
 				$usage['out'] += $res2['usage']['out'];
 				if ( count( $this->problems( $parsed2, $min, (string) $row['title'] ) ) <= count( $issues ) ) {
@@ -621,6 +638,16 @@ class Pipeline {
 			}
 		}
 		return [ $parsed, $usage, $model, $rewrote ];
+	}
+
+	/** Parse an AI answer. An unusable answer is logged in full, otherwise there is no way to tell what broke it. */
+	private function parse_output( array $res, array $langs, array $row ): array {
+		try {
+			return Output_Parser::parse( $res['text'], $langs );
+		} catch ( \RuntimeException $e ) {
+			Logger::warning( 'output_invalid', $e->getMessage(), (string) $row['video_id'], [ 'langs' => $langs, 'model' => $res['model'], 'usage' => $res['usage'], 'response' => $res['text'] ] );
+			throw $e;
+		}
 	}
 
 	/** @return string[] all quality gate problems across all languages. $ai false = FAQ, structure, keyword, and original title not required. */
