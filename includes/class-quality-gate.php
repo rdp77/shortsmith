@@ -30,10 +30,11 @@ class Quality_Gate {
 	const INTRO_CHARS = 800;
 
 	/**
-	 * @param bool $strict AI mode: 3-5 FAQ items, heading structure, and focus keyword required. Non-AI mode: relaxed.
+	 * @param bool   $strict       AI mode: 3-5 FAQ items, heading structure, focus keyword, and an original title required. Non-AI mode: relaxed.
+	 * @param string $source_title Video title the article title must differ from (empty = not checked).
 	 * @return string[] list of failure reasons (empty = pass).
 	 */
-	public static function check( array $a, string $lang, int $min_words, bool $strict = true ): array {
+	public static function check( array $a, string $lang, int $min_words, bool $strict = true, string $source_title = '' ): array {
 		$fail  = [];
 		$text  = self::plain( (string) ( $a['content_html'] ?? '' ) );
 		$words = self::word_count( $text, $lang );
@@ -53,6 +54,9 @@ class Quality_Gate {
 			}
 			foreach ( self::keyword( (string) ( $a['focus_keyword'] ?? '' ), (string) ( $a['title'] ?? '' ), $text ) as $issue ) {
 				$fail[] = "[{$lang}] SEO: {$issue}";
+			}
+			if ( self::copies_title( (string) ( $a['title'] ?? '' ), $source_title ) ) {
+				$fail[] = "[{$lang}] SEO: judul terlalu mirip judul video, tulis ulang dengan susunan kata dan sudut yang berbeda";
 			}
 		}
 
@@ -94,6 +98,11 @@ class Quality_Gate {
 			$issues[] = "focus keyword \"{$keyword}\" tidak ada di paragraf pembuka";
 		}
 		return $issues;
+	}
+
+	/** Same title apart from a small edit. Hashtags are ignored: Shorts titles often end with them. */
+	private static function copies_title( string $title, string $source_title ): bool {
+		return Duplicate_Detector::similarity( Duplicate_Detector::normalize( $title ), Duplicate_Detector::normalize( Title::clean( $source_title ) ) ) >= Duplicate_Detector::SIMILARITY_THRESHOLD;
 	}
 
 	/** Lowercase, punctuation as spaces, single spaces: so "Laravel-12" matches "laravel 12". */

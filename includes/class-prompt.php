@@ -5,7 +5,7 @@ defined( 'ABSPATH' ) || exit;
 
 /** Prompts are centralized and versioned (VERSION is recorded on each article via post meta). */
 class Prompt {
-	const VERSION = '3.0';
+	const VERSION = '3.1';
 
 	/** Article fields, in the order the model should write them. */
 	const FIELDS = [ 'title', 'focus_keyword', 'slug', 'meta_description', 'summary', 'content_html', 'faq', 'tags' ];
@@ -37,7 +37,8 @@ SUMBER DAN PENGEMBANGAN ISI:
 
 SEO:
 3. focus_keyword: satu frasa 2-4 kata dalam bahasa artikel yang paling mungkin diketik orang di mesin pencari untuk topik ini. Tulis frasa yang PERSIS SAMA di judul (sebaiknya di awal), di kalimat pertama paragraf pembuka, di minimal satu <h2>, di meta description, dan sekali di bagian penutup. Di dalam isi muncul 3-6 kali secara alami, tanpa keyword stuffing; selebihnya pakai sinonim dan kata kunci turunan.
-4. title: 50-65 karakter, spesifik, menjanjikan hal yang benar-benar dibahas, tanpa clickbait, tanpa tahun kecuali disebut di sumber.
+4. title: 50-65 karakter, spesifik, menjanjikan hal yang benar-benar dibahas, tanpa hashtag, tanpa emoji, tanpa clickbait, tanpa tahun kecuali disebut di sumber.
+4b. DILARANG menyalin judul video sebagai title, termasuk bila hanya mengganti satu dua kata, urutan, tanda baca, atau menerjemahkannya. Judul video dibuat untuk memancing penonton; title dibuat untuk orang yang mencari jawaban di mesin pencari. Tulis dari isi artikel: focus keyword ditambah masalah yang diselesaikan, hasil yang didapat, atau cakupan yang dibahas. Nama produk dan istilah teknis tetap boleh sama.
 5. slug: 3-6 kata dari focus keyword, hanya huruf kecil a-z, angka, dan tanda hubung, tanpa kata sambung. Untuk bahasa beraksara non-Latin, pakai transliterasi Latin.
 6. meta_description: 120-155 karakter, memuat focus keyword, menyebut apa yang didapat pembaca, kalimat aktif.
 7. summary: 2-3 kalimat yang tampil di atas video. Jangan diulang di dalam isi.
@@ -150,7 +151,7 @@ TXT;
 		$s     = Settings::all();
 		$parts = [];
 
-		$parts[] = 'Judul video: ' . ( $video['title'] ?? '' );
+		$parts[] = 'Judul video (konteks topik, jangan disalin menjadi title): ' . ( $video['title'] ?? '' );
 		$parts[] = 'URL: ' . Youtube::shorts_url( (string) ( $video['video_id'] ?? '' ) );
 
 		$desc = trim( (string) ( $video['description'] ?? '' ) );

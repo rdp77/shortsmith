@@ -57,19 +57,21 @@ Set the **heartbeat URL** to an external monitor (e.g. an UptimeRobot heartbeat)
 
 ## Article structure
 
-AI mode (prompt 3.0) produces, per language:
+AI mode (prompt 3.1) produces, per language:
 
-- **SEO fields:** a focus keyword (2-4 words), a 50-65 character title with the keyword, a 3-6 word slug, a 120-155 character meta description, a 2-3 sentence summary, and 3-5 tags. The meta description and focus keyword are also written to Yoast (`_yoast_wpseo_metadesc`, `_yoast_wpseo_focuskw`) and Rank Math (`rank_math_description`, `rank_math_focus_keyword`).
+- **SEO fields:** a focus keyword (2-4 words), a 50-65 character title with the keyword that is not a copy of the video title, a 3-6 word slug, a 120-155 character meta description, a 2-3 sentence summary, and 3-5 tags. The meta description and focus keyword are also written to Yoast (`_yoast_wpseo_metadesc`, `_yoast_wpseo_focuskw`) and Rank Math (`rank_math_description`, `rank_math_focus_keyword`).
 - **Hierarchy:** an opening paragraph without a heading (keyword in the first sentence), 4-6 descriptive `<h2>` sections of 120-250 words, `<h3>` only inside an `<h2>` section, no `<h1>` or `<h4>`-`<h6>`, and a closing `<h2>` with next steps. Then the FAQ (`<h2>` + one `<h3>` per question), related articles, and the AI note.
 - **Length:** at least the minimum from the settings (default 600 words, never below 300). Shorts transcripts are short, so the AI may **expand the topic** with accurate general knowledge (definitions, background, steps, pitfalls, examples) that stays on the video's topic. Inventing specific numbers, prices, versions, quotes, or claims about what the video said is forbidden. The video description and tags (YouTube Data API) are sent as extra context.
 - **Internal links:** up to 3 published Shortsmith articles in the same language, preferring shared tags.
 - **Schema:** FAQPage and VideoObject (upload date and duration from the video), injected into Yoast / Rank Math when active, and `hreflang` with `x-default` when Polylang is not used.
 
-The quality gate checks length (languages without spaces such as zh, ja, th are converted to words), the heading hierarchy, focus keyword placement in the title and opening, FAQ count, meta description, and the article language (stopwords for id/en, script for ar/zh/ja/ko/th/ru/hi, an English check for other Latin-script languages). If anything fails, the AI revises its own draft once before the article is either published or saved as a draft.
+Emoji and hashtags are removed from every article title, in AI and no-AI mode.
+
+The quality gate checks length (languages without spaces such as zh, ja, th are converted to words), the heading hierarchy, focus keyword placement in the title and opening, that the title is not a near copy of the video title, FAQ count, meta description, and the article language (stopwords for id/en, script for ar/zh/ja/ko/th/ru/hi, an English check for other Latin-script languages). If anything fails, the AI revises its own draft once before the article is either published or saved as a draft.
 
 Each language is a separate AI call: the first language (the transcript's language, if it is a target) is written from the transcript, the others are adaptations of it. A long article in many languages can no longer be cut off, and a failed extra language does not stop the video: it is published with the languages that succeeded, and the rest can be completed with **Buat bahasa yang belum ada** (Create missing languages).
 
-**Perbarui artikel lama ke prompt 3.0** (Update old articles, Job card) and **Perbarui ke prompt 3.0** (per video) rewrite the title, content, excerpt, FAQ, and SEO meta of existing AI articles in place. Slug, status, date, category, tags, and translation links stay unchanged, and a language is only replaced when its new version passes the quality gate.
+**Perbarui artikel lama ke prompt 3.1** (Update old articles, Job card) and **Perbarui ke prompt 3.1** (per video) rewrite the title, content, excerpt, FAQ, and SEO meta of existing AI articles in place. Slug, status, date, category, tags, and translation links stay unchanged, and a language is only replaced when its new version passes the quality gate.
 
 ## Flow
 

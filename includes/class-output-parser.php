@@ -54,7 +54,7 @@ class Output_Parser {
 			}
 
 			$out[ $lang ] = [
-				'title'            => self::str( $a['title'] ?? '' ),
+				'title'            => Title::clean( self::str( $a['title'] ?? '' ) ),
 				'focus_keyword'    => self::str( $a['focus_keyword'] ?? '' ),
 				'slug'          => self::str( $a['slug'] ?? '' ),
 				'meta_description' => self::str( $a['meta_description'] ?? '' ),

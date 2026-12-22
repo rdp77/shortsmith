@@ -126,7 +126,7 @@ class Ajax {
 			'Token: ' . $res['usage']['in'] . ' masuk / ' . $res['usage']['out'] . ' keluar',
 		];
 		foreach ( $parsed as $lang => $a ) {
-			$gate    = array_merge( $gate, Quality_Gate::check( $a, (string) $lang, $min, true ) );
+			$gate    = array_merge( $gate, Quality_Gate::check( $a, (string) $lang, $min, true, (string) $video['title'] ) );
 			$lines[] = strtoupper( (string) $lang ) . ': ' . $a['title'] . ' (' . Quality_Gate::word_count( Quality_Gate::plain( $a['content_html'] ), (string) $lang ) . ' kata, ' . count( $a['faq'] ) . ' FAQ, focus keyword: ' . ( $a['focus_keyword'] ?: '-' ) . ')';
 		}
 		$lines[] = $gate ? 'Quality gate: GAGAL (' . implode( '; ', $gate ) . ')' : 'Quality gate: lolos';

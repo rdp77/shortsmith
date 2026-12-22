@@ -13,7 +13,7 @@ function get_option( $key, $default = false ) {
 	return $default;
 }
 
-use Shortsmith\{Youtube, Output_Parser, Quality_Gate, Schema, Pipeline, Duplicate_Detector, Scheduler, Notifier, Changelog, Supadata, Plain_Article, Polylang_Bridge, Languages, Prompt};
+use Shortsmith\{Youtube, Output_Parser, Quality_Gate, Schema, Pipeline, Duplicate_Detector, Scheduler, Notifier, Changelog, Supadata, Plain_Article, Polylang_Bridge, Languages, Prompt, Title};
 
 $pass = 0;
 $fail = 0;
@@ -291,6 +291,35 @@ t( 'prompt: description included', str_contains( Prompt::user( [ 'video_id' => '
 t( 'primary: transcript language when targeted', Pipeline::primary( 'en-US', [ 'id', 'en' ] ), 'en' );
 t( 'primary: first target otherwise', Pipeline::primary( 'ja', [ 'id', 'en' ] ), 'id' );
 t( 'primary first: order', Pipeline::primary_first( 'en', [ 'id', 'en', 'ms' ] ), [ 'en', 'id', 'ms' ] );
+
+// ---- v0.12: article title must differ from the video title
+$title_issue = fn( string $title, string $source, bool $strict = true ) => (bool) array_filter( Quality_Gate::check( [ 'title' => $title ] + $art_id, 'id', 120, $strict, $source ), fn( $m ) => str_contains( $m, 'judul video' ) );
+t( 'title: exact copy flagged', $title_issue( 'Judul fitur aman', 'Judul fitur aman' ), true );
+t( 'title: case, punctuation, emoji, and hashtags do not hide a copy', $title_issue( 'Judul Fitur Aman', 'JUDUL fitur aman!! 🔥 #shorts #laravel' ), true );
+t( 'title: small edit flagged', $title_issue( 'Cara upload foto base64 di Flutter', 'Cara upload foto base64 di Flutter 2' ), true );
+t( 'title: rewritten title passes', $title_issue( 'Fitur validasi form: cegah input kosong di aplikasi', 'Jangan lakukan ini di form kamu!' ), false );
+t( 'title: no source title skips the check', $title_issue( 'Judul fitur aman', '' ), false );
+t( 'title: plain mode keeps the video title', $title_issue( 'Judul fitur aman', 'Judul fitur aman', false ), false );
+t( 'prompt: forbids copying the video title', str_contains( $sys, 'DILARANG menyalin judul video' ), true );
+
+// ---- Title::clean
+foreach ( [
+	'Cara pakai Laravel Queue 🔥🚀 #shorts #laravel' => 'Cara pakai Laravel Queue',
+	'🔥 Belajar #laravel dari nol'                   => 'Belajar laravel dari nol',
+	'Keren 🔥! Coba ini ❤️'                          => 'Keren! Coba ini',
+	'Tips Laravel #3: C# dan .NET'                   => 'Tips Laravel #3: C# dan .NET',
+	'Validasi form | #shorts#php'                    => 'Validasi form',
+	'#Shorts Deploy 👨‍💻 Docker'                      => 'Deploy Docker',
+	'1️⃣ langkah mudah 🇮🇩'                            => '1 langkah mudah',
+	'#laravel #php'                                  => 'laravel php',
+	'हिन्दी में सीखें'                               => 'हिन्दी में सीखें',
+	'🔥🔥'                                            => '',
+] as $in => $out ) {
+	t( "title clean: {$in}", Title::clean( $in ), $out );
+}
+t( 'title clean: applied to AI output', Output_Parser::parse( json_encode( [ 'id' => [ 'title' => 'Judul baru 🔥 #shorts' ] + $good ] ), [ 'id' ] )['id']['title'], 'Judul baru' );
+t( 'title clean: applied to plain articles', Plain_Article::build( 'Judul 🔥 #shorts', 'Halo dunia.' )['title'], 'Judul' );
+t( 'title clean: emoji-only video title falls back to the transcript', Plain_Article::build( '🔥', 'Halo dunia.' )['title'], 'Halo dunia.' );
 
 echo "\n{$pass} passed, {$fail} failed\n";
 exit( $fail > 0 ? 1 : 0 );

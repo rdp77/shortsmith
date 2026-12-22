@@ -391,7 +391,7 @@ class Pipeline {
 			// STEP 3: quality gate (length, headings, FAQ, SEO), then publish. Failing the gate = draft, not an error.
 			Progress::merge( [ 'message' => "[3/3] Quality gate dan penerbitan: {$label}" ] );
 			$step = 'quality_gate';
-			$soft = $this->problems( $articles, $min, $ai );
+			$soft = $this->problems( $articles, $min, (string) $row['title'], $ai );
 
 			// 4. Duplicate detection layer (c).
 			$step  = 'duplicate_check';
@@ -555,7 +555,7 @@ class Pipeline {
 		$parsed  = Output_Parser::parse( $res['text'], $langs );
 		$usage   = $res['usage'];
 		$model   = $res['model'];
-		$issues  = $this->problems( $parsed, $min );
+		$issues  = $this->problems( $parsed, $min, (string) $row['title'] );
 		$rewrote = false;
 
 		if ( $issues ) {
@@ -566,7 +566,7 @@ class Pipeline {
 				$parsed2 = Output_Parser::parse( $res2['text'], $langs );
 				$usage['in']  += $res2['usage']['in'];
 				$usage['out'] += $res2['usage']['out'];
-				if ( count( $this->problems( $parsed2, $min ) ) <= count( $issues ) ) {
+				if ( count( $this->problems( $parsed2, $min, (string) $row['title'] ) ) <= count( $issues ) ) {
 					$parsed  = $parsed2;
 					$model   = $res2['model'];
 					$rewrote = true;
@@ -578,11 +578,11 @@ class Pipeline {
 		return [ $parsed, $usage, $model, $rewrote ];
 	}
 
-	/** @return string[] all quality gate problems across all languages. $ai false = FAQ, structure, and keyword not required. */
-	private function problems( array $parsed, int $min, bool $ai = true ): array {
+	/** @return string[] all quality gate problems across all languages. $ai false = FAQ, structure, keyword, and original title not required. */
+	private function problems( array $parsed, int $min, string $source_title, bool $ai = true ): array {
 		$all = [];
 		foreach ( $parsed as $lang => $art ) {
-			$all = array_merge( $all, Quality_Gate::check( $art, (string) $lang, $min, $ai ) );
+			$all = array_merge( $all, Quality_Gate::check( $art, (string) $lang, $min, $ai, $source_title ) );
 		}
 		return $all;
 	}
@@ -676,7 +676,7 @@ class Pipeline {
 			[ $articles, $usage, $model, , $failed ] = $this->write( $provider, $row, $transcript, $min, $missing, $source );
 
 			$step = 'quality_gate';
-			$soft = $this->problems( $articles, $min );
+			$soft = $this->problems( $articles, $min, (string) $row['title'] );
 
 			$step = 'publish';
 			$res  = $this->publisher->publish_missing( $row, $articles, $posts, (bool) $soft );
@@ -786,7 +786,7 @@ class Pipeline {
 			$good = [];
 			$soft = [];
 			foreach ( $articles as $lang => $art ) {
-				$issues = Quality_Gate::check( $art, (string) $lang, $min );
+				$issues = Quality_Gate::check( $art, (string) $lang, $min, true, (string) $row['title'] );
 				if ( $issues ) {
 					$soft = array_merge( $soft, $issues );
 				} else {

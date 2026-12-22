@@ -2,6 +2,13 @@
 
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
+## [0.12.0] - 2026-12-22
+
+### Changed
+- **Judul artikel tidak lagi menyalin judul video (prompt 3.1).** AI menulis judul baru dari isi artikel dan focus keyword. Quality gate membandingkannya dengan judul video (huruf besar, tanda baca, emoji, dan hashtag diabaikan). Jika terlalu mirip, AI merevisi sekali; jika masih mirip, artikel disimpan sebagai draft.
+- Artikel AI lama bisa diberi judul baru lewat **Perbarui artikel lama**. Slug dan URL tetap. Mode tanpa AI tetap memakai judul video.
+- **Judul artikel tanpa hashtag dan emoji**, di mode AI maupun tanpa AI. Hashtag di akhir judul dihapus; di tengah kalimat hanya tanda # yang dihapus. `C#` dan nomor seri seperti `#3` tetap.
+
 ## [0.11.0] - 2026-12-22
 
 ### Changed
