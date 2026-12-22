@@ -2,6 +2,22 @@
 
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
+## [0.14.0] - 2026-12-22
+
+### Added
+- **Antrean job.** Klik saat job lain berjalan tidak lagi ditolak: job masuk antrean dan berjalan otomatis satu per satu. Daftarnya tampil di kartu Job, dengan tombol **Batalkan**. Job yang sama tidak masuk dua kali.
+- Log setiap satu bahasa selesai ditulis, dan status saat AI merevisi draf.
+
+### Changed
+- Masuk antrean: Proses sekarang, Dry-run, Buat artikel, Lengkapi bahasa, Perbarui artikel, dan jadwal mingguan. **Ambil data YouTube** langsung jalan, atau antre bila ada job lain.
+- Langsung tanpa antrean: Tandai Shorts atau bukan Shorts, Tarik ke draft, Simpan dan ambil transkrip, Perbaiki bahasa. Hanya video yang artikelnya sedang ditulis yang belum bisa ditandai.
+- Menandai video bukan Shorts juga membatalkan job video itu di antrean.
+- Job yang mati di tengah jalan menahan job lain paling lama 10 menit (sebelumnya 40 menit), lalu antrean lanjut sendiri.
+
+### Fixed
+- Jadwal mingguan terlewat satu minggu bila saat itu ada job lain berjalan.
+- Alasan penolakan tidak terlihat karena langsung tertimpa status job.
+
 ## [0.13.0] - 2026-12-22
 
 ### Added

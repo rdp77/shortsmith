@@ -11,7 +11,7 @@ class Ajax {
 	const NONCE = 'shortsmith_ajax';
 
 	public static function boot(): void {
-		foreach ( [ 'test_ai', 'test_youtube', 'test_supadata', 'test_mail', 'run_start', 'run_sync', 'fetch_videos', 'progress', 'reveal_secret', 'fetch_transcript', 'test_polylang', 'repair_polylang', 'list_models' ] as $a ) {
+		foreach ( [ 'test_ai', 'test_youtube', 'test_supadata', 'test_mail', 'run_start', 'run_sync', 'cancel_job', 'fetch_videos', 'progress', 'reveal_secret', 'fetch_transcript', 'test_polylang', 'repair_polylang', 'list_models' ] as $a ) {
 			add_action( 'wp_ajax_shortsmith_' . $a, [ self::class, 'handle_' . $a ] );
 		}
 	}
@@ -376,7 +376,7 @@ class Ajax {
 	/* ---------- Job ---------- */
 
 	/** Videos that may be processed directly from the list (no article yet). */
-	// "processing" is included: the button is only active when no live run exists (checked via Lock), so that status must be left over from a dead process.
+	// "processing" is included for rows left over from a dead process; prepare_video() refuses it while a run is alive.
 	const PROCESSABLE = [ 'pending', 'processing', 'failed', 'needs_transcript', 'dryrun', 'duplicate', 'skipped' ];
 
 	/** A skipped video can still have articles (marked "not Shorts" by hand): processing it again would duplicate them. */
@@ -398,6 +398,9 @@ class Ajax {
 		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT status, posts_json, post_id_id, post_id_en FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', $vid ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
 		if ( ! $row ) {
 			return 'Video tidak ditemukan.';
+		}
+		if ( 'processing' === $row['status'] && Lock::held() ) {
+			return 'Video ini sedang diproses.';
 		}
 		if ( ! self::can_process( (string) $row['status'], Languages::posts_map( $row ) ) ) {
 			return 'Video ini sudah punya artikel; edit artikelnya langsung, tarik ke draft, atau lengkapi bahasa yang belum ada.';
@@ -442,92 +445,69 @@ class Ajax {
 		return '';
 	}
 
+	/** Adds a heavy job to the queue. It starts right away when nothing else is running. */
 	public static function handle_run_start(): void {
 		self::guard();
-		if ( Lock::held() ) {
-			wp_send_json_success( [ 'started' => false, 'message' => 'Job sedang berjalan.' ] );
-		}
-
 		[ $vid, $mode, $langs ] = self::target();
-		$dry                    = ! empty( $_POST['dry'] ); // phpcs:ignore WordPress.Security.NonceVerification
 
 		if ( 'complete' === $mode ) {
 			$err = self::check_complete( $vid, $langs );
-			if ( '' !== $err ) {
-				wp_send_json_success( [ 'started' => false, 'message' => $err ] );
-			}
-			Progress::queue( false );
-			Scheduler::run_complete_async( $vid, $langs );
-			wp_send_json_success( [ 'started' => true ] );
-		}
-
-		if ( 'refresh' === $mode ) {
+			$job = [ 'kind' => 'complete', 'langs' => implode( ',', $langs ) ];
+		} elseif ( 'refresh' === $mode ) {
 			$err = self::check_refresh( $vid );
-			if ( '' !== $err ) {
-				wp_send_json_success( [ 'started' => false, 'message' => $err ] );
-			}
-			Progress::queue( false );
-			Scheduler::run_refresh_async( $vid );
-			wp_send_json_success( [ 'started' => true ] );
+			$job = [ 'kind' => 'refresh' ];
+		} else {
+			$err = '' !== $vid ? self::prepare_video( $vid ) : '';
+			$job = [ 'kind' => 'run', 'mode' => $mode, 'dry' => empty( $_POST['dry'] ) ? 0 : 1 ]; // phpcs:ignore WordPress.Security.NonceVerification
 		}
-
-		if ( '' !== $vid ) {
-			$err = self::prepare_video( $vid );
-			if ( '' !== $err ) {
-				wp_send_json_success( [ 'started' => false, 'message' => $err ] );
-			}
+		if ( '' !== $err ) {
+			wp_send_json_success( [ 'started' => false, 'message' => $err ] );
 		}
-
-		Progress::queue( $dry );
-		Scheduler::run_async( $dry, $vid, $mode );
-		wp_send_json_success( [ 'started' => true ] );
+		self::enqueue( $job + [ 'video_id' => $vid ] );
 	}
 
-	/** Runs directly in this request (fallback when WP-Cron does not pick up the job). */
+	/** Stores the job, starts the worker, and answers the browser. */
+	private static function enqueue( array $job ): void {
+		try {
+			$added = Jobs::add( $job );
+		} catch ( \Throwable $e ) {
+			wp_send_json_error( [ 'message' => $e->getMessage() ] );
+		}
+		if ( ! $added ) {
+			wp_send_json_success( [ 'started' => false, 'message' => 'Job yang sama sudah ada di antrean.' ] );
+		}
+		if ( Lock::held() ) { // The running worker continues with it.
+			wp_send_json_success( [ 'started' => true, 'message' => 'Masuk antrean, posisi ' . Jobs::count() . '. Berjalan otomatis setelah job sebelumnya selesai.' ] );
+		}
+		Scheduler::kick();
+		wp_send_json_success( [ 'started' => true, 'message' => 'Job dimulai.' ] );
+	}
+
+	/** Works through the queue in this request (fallback when WP-Cron does not pick it up). */
 	public static function handle_run_sync(): void {
 		self::guard();
-		if ( Lock::held() ) {
-			wp_send_json_success( [ 'stats' => [], 'message' => 'Job sedang berjalan.' ] );
-		}
 		ignore_user_abort( true );
 		@set_time_limit( 0 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
-
-		[ $vid, $mode, $langs ] = self::target();
-
-		if ( 'complete' === $mode ) {
-			$err = self::check_complete( $vid, $langs );
-			if ( '' !== $err ) {
-				wp_send_json_success( [ 'stats' => [], 'message' => $err ] );
-			}
-			wp_send_json_success( [ 'stats' => ( new Pipeline() )->run_complete( $vid, $langs ) ] );
-		}
-
-		if ( 'refresh' === $mode ) {
-			$err = self::check_refresh( $vid );
-			if ( '' !== $err ) {
-				wp_send_json_success( [ 'stats' => [], 'message' => $err ] );
-			}
-			wp_send_json_success( [ 'stats' => ( new Pipeline() )->run_refresh( $vid ) ] );
-		}
-
-		if ( '' !== $vid ) {
-			$err = self::prepare_video( $vid );
-			if ( '' !== $err ) {
-				wp_send_json_success( [ 'stats' => [], 'message' => $err ] );
-			}
-		}
-		$stats = ( new Pipeline() )->run( ! empty( $_POST['dry'] ), $vid, Scheduler::mode_to_ai( $mode ) ); // phpcs:ignore WordPress.Security.NonceVerification
-		wp_send_json_success( [ 'stats' => $stats ] );
+		Scheduler::work();
+		wp_send_json_success();
 	}
 
-	/** Refreshes the video list in this request, without WP-Cron. The browser repeats the call until "done". */
+	public static function handle_cancel_job(): void {
+		self::guard();
+		$removed = Jobs::remove( absint( $_POST['job'] ?? 0 ) ); // phpcs:ignore WordPress.Security.NonceVerification
+		wp_send_json_success( [ 'message' => $removed ? 'Job dibatalkan.' : 'Job sudah mulai berjalan atau sudah dibatalkan.' ] );
+	}
+
+	/** Refreshes the video list in this request, without WP-Cron. The browser repeats the call until "done". Queued while a job runs. */
 	public static function handle_fetch_videos(): void {
 		self::guard();
-		if ( Lock::held() ) {
-			wp_send_json_error( [ 'message' => 'Job lain sedang berjalan. Tunggu sampai selesai, lalu coba lagi.' ] );
+		$since    = sanitize_text_field( wp_unslash( $_POST['since'] ?? '' ) ); // phpcs:ignore WordPress.Security.NonceVerification
+		$pipeline = new Pipeline();
+		$res      = $pipeline->fetch( preg_match( '/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/', $since ) ? $since : '' );
+		if ( ! $pipeline->started ) {
+			self::enqueue( [ 'kind' => 'fetch' ] );
 		}
-		$since = sanitize_text_field( wp_unslash( $_POST['since'] ?? '' ) ); // phpcs:ignore WordPress.Security.NonceVerification
-		wp_send_json_success( ( new Pipeline() )->fetch( preg_match( '/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/', $since ) ? $since : '' ) );
+		wp_send_json_success( $res );
 	}
 
 	public static function handle_progress(): void {
@@ -541,11 +521,15 @@ class Ajax {
 		);
 		$next = Scheduler::next_run();
 		$last = (int) get_option( 'shortsmith_last_run', 0 );
+		$jobs = Jobs::waiting();
+		// Waiting time counts from the end of the previous job: before that, waiting is normal.
+		$idle = $jobs && ! $p['running'] ? max( 1, time() - max( (int) strtotime( $jobs[0]['created_at'] . ' UTC' ), (int) $p['finished'] ) ) : 0;
 
 		wp_send_json_success(
 			[
 				'running'   => (bool) $p['running'],
-				'queued'    => ( $p['queued'] && time() - (int) $p['queued'] < 600 ) ? max( 1, time() - (int) $p['queued'] ) : 0,
+				'queued'    => $idle,
+				'jobs'      => array_map( fn( $j ) => [ 'id' => (int) $j['id'], 'label' => Jobs::label( $j ) ], $jobs ),
 				'dry'       => (bool) $p['dry'],
 				'message'   => (string) $p['message'],
 				'processed' => (int) $p['processed'],

@@ -51,6 +51,7 @@ class Youtube {
 		if ( $duration > self::SHORTS_MAX_SECONDS ) {
 			return false;
 		}
+		Lock::touch();
 		$res = wp_remote_head( self::shorts_url( $video_id ), [ 'timeout' => 5, 'redirection' => 0 ] );
 		if ( is_wp_error( $res ) ) {
 			return null;

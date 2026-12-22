@@ -307,6 +307,13 @@ t( 'process: skipped video without articles', Shortsmith\Ajax::can_process( 'ski
 t( 'process: skipped video with articles is blocked', Shortsmith\Ajax::can_process( 'skipped', [ 'id' => 5 ] ), false );
 t( 'process: published video is blocked', Shortsmith\Ajax::can_process( 'published', [ 'id' => 5 ] ), false );
 
+// ---- Jobs::label
+$label = fn( array $job ) => Shortsmith\Jobs::label( $job + Shortsmith\Jobs::DEFAULTS );
+t( 'job label: general run', $label( [] ), 'Proses video' );
+t( 'job label: refresh all', $label( [ 'kind' => 'refresh' ] ), 'Perbarui artikel lama' );
+t( 'job label: one video without AI', $label( [ 'video_id' => 'abc', 'mode' => 'plain', 'title' => 'Tips' ] ), 'Buat artikel tanpa AI: Tips' );
+t( 'job label: video without a title', $label( [ 'kind' => 'complete', 'video_id' => 'abc', 'langs' => 'en', 'title' => null ] ), 'Lengkapi bahasa (EN): abc' );
+
 // ---- Title::clean
 foreach ( [
 	'Cara pakai Laravel Queue 🔥🚀 #shorts #laravel' => 'Cara pakai Laravel Queue',

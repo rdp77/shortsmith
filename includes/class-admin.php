@@ -216,9 +216,6 @@ class Admin {
 	 */
 	public static function handle_mark_type(): void {
 		self::guard();
-		if ( Lock::held() ) {
-			self::back( 'shortsmith', 'Job sedang berjalan. Tunggu sampai selesai, lalu coba lagi.' );
-		}
 		global $wpdb;
 		$vid      = sanitize_text_field( wp_unslash( $_POST['video_id'] ?? '' ) );
 		$is_short = ! empty( $_POST['is_short'] );
@@ -226,14 +223,21 @@ class Admin {
 		if ( ! $row || $is_short !== ( 'skipped' === $row['status'] ) ) {
 			self::back( 'shortsmith', 'Jenis video tidak diubah: video tidak ditemukan atau sudah ditandai.' );
 		}
-		$posts = Languages::posts_map( $row );
-		if ( ! $is_short ) {
-			self::unpublish( $posts );
+		if ( 'processing' === $row['status'] && Lock::held() ) {
+			self::back( 'shortsmith', 'Artikel video ini sedang ditulis. Tandai lagi setelah selesai.' );
 		}
+		$posts = Languages::posts_map( $row );
 		$data = $is_short
 			? [ 'is_short' => 1, 'status' => $posts ? 'drafted' : 'pending', 'attempts' => 0, 'error' => null ]
 			: [ 'is_short' => 0, 'status' => 'skipped', 'error' => 'Ditandai manual: bukan Shorts.' ];
-		Db::update( 'videos', $data, [ 'video_id' => $vid ] );
+		// Matching the old status: a running job may have started on this video just now.
+		if ( ! $wpdb->update( Db::table( 'videos' ), $data + [ 'updated_at' => Db::now() ], [ 'video_id' => $vid, 'status' => $row['status'] ] ) ) {
+			self::back( 'shortsmith', 'Status video baru saja berubah. Coba lagi.' );
+		}
+		if ( ! $is_short ) {
+			Jobs::remove_video( $vid );
+			self::unpublish( $posts );
+		}
 		if ( $is_short ) {
 			$msg = 'Video ditandai sebagai Shorts' . ( $posts ? '. Artikelnya tetap draft.' : ' dan masuk antrean.' );
 		} else {
@@ -301,6 +305,7 @@ class Admin {
 			<p class="ss-help"><strong>Dry-run sekarang</strong>: sama seperti Proses sekarang, tapi artikel tidak dibuat di WordPress. Kredit dan token tetap terpakai.</p>
 			<div class="ss-progress" role="progressbar" aria-label="Progres run" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden><div class="ss-progress__bar"></div></div>
 			<p class="ss-job__msg" data-ss="msg" role="status" aria-live="polite"></p>
+			<div class="ss-queue" data-ss="queue" hidden><h3>Antrean (<span data-ss="queue-count">0</span>)</h3><ol data-ss="jobs"></ol></div>
 			<ul class="ss-loglist" data-ss="logs" aria-label="Log run terbaru"></ul>
 		</div>
 		<?php

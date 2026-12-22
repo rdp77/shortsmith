@@ -18,6 +18,9 @@ class Pipeline {
 	/** Same idea for fetch(), which answers the browser directly, so it must stay below common 60 second proxy limits. */
 	const FETCH_BUDGET = 25;
 
+	/** Whether the last job got the run lock. false = nothing was done, try again later. */
+	public bool $started = false;
+
 	private Duplicate_Detector $dups;
 	private Publisher $publisher;
 
@@ -75,6 +78,11 @@ class Pipeline {
 						break;
 					}
 					Lock::touch();
+					$row = $this->still_wanted( (string) $row['video_id'], '' !== $only );
+					if ( ! $row ) {
+						Progress::merge( [ 'processed' => $i + 1 ] );
+						continue;
+					}
 					Progress::merge( [ 'processed' => $i, 'message' => 'Memproses: ' . ( $row['title'] ?: $row['video_id'] ) ] );
 					$status           = $this->process( $row, $dry, $use_ai );
 					$stats[ $status ] = ( $stats[ $status ] ?? 0 ) + 1;
@@ -95,7 +103,8 @@ class Pipeline {
 
 		// Scheduled after the lock is released, otherwise the continuation could find it still held.
 		if ( $next ) {
-			Scheduler::run_async( $dry, '', Scheduler::ai_to_mode( $use_ai ), $next[0], $next[1] );
+			Jobs::add( [ 'kind' => 'run', 'dry' => (int) $dry, 'mode' => Scheduler::ai_to_mode( $use_ai ), 'video_limit' => $next[0], 'since' => $next[1] ] );
+			Scheduler::kick();
 		}
 		if ( $ok && '' === $only && ! $next ) {
 			update_option( 'shortsmith_last_run', time(), false );
@@ -146,8 +155,9 @@ class Pipeline {
 	 * @return array{0:array<string,int>,1:bool} [stats, success]
 	 */
 	private function locked( string $kind, bool $dry, string $only, callable $work ): array {
-		$stats = [];
-		if ( ! Lock::acquire() ) {
+		$stats         = [];
+		$this->started = Lock::acquire();
+		if ( ! $this->started ) {
 			Logger::info( 'run_locked', 'Dilewati karena run lain masih berjalan.', $only, [ 'kind' => $kind ] );
 			return [ $stats, false ];
 		}
@@ -322,6 +332,20 @@ class Pipeline {
 			$wpdb->prepare( "SELECT * FROM {$t} WHERE status = 'pending' OR ( status = 'failed' AND attempts < 3{$retry} ) ORDER BY published_at ASC, id ASC LIMIT %d", $limit ), // phpcs:ignore WordPress.DB.PreparedSQL
 			ARRAY_A
 		);
+	}
+
+	/**
+	 * Fresh row, or null when the video must not be processed any more: the admin can mark it as not Shorts, or
+	 * another job can write its article, while it waits. In a general run, a video with its own waiting job is left to that job.
+	 */
+	private function still_wanted( string $vid, bool $requested ): ?array {
+		$row    = $this->row( $vid );
+		$wanted = $row && 'skipped' !== $row['status'] && Ajax::can_process( (string) $row['status'], Languages::posts_map( $row ) );
+		if ( $wanted && ( $requested || ! Jobs::has_video( $vid ) ) ) {
+			return $row;
+		}
+		Logger::info( 'video_not_processed', 'Tidak diproses: status video berubah, atau video punya job sendiri di antrean.', $vid );
+		return null;
 	}
 
 	private function process( array $row, bool $dry, ?bool $use_ai ): string {
@@ -521,6 +545,7 @@ class Pipeline {
 				continue;
 			}
 			$articles[ $lang ] = $parsed[ $lang ];
+			Logger::info( 'language_written', 'AI selesai menulis versi ' . Languages::name( $lang ) . ( $rw ? ' (dengan 1 revisi)' : '' ) . '.', (string) $row['video_id'] );
 			$usage['in']      += $u['in'];
 			$usage['out']     += $u['out'];
 			$rewrote           = $rewrote || $rw;
@@ -560,6 +585,7 @@ class Pipeline {
 
 		if ( $issues ) {
 			// Revising the draft (instead of starting over) keeps what was good and makes reaching the length easier.
+			Progress::merge( [ 'message' => 'AI merevisi draf versi ' . implode( ', ', array_map( [ Languages::class, 'name' ], $langs ) ) . ': ' . ( $row['title'] ?: $row['video_id'] ) ] );
 			$feedback = 'Draf sebelumnya bermasalah: ' . implode( '; ', $issues ) . ".\nPerbaiki draf di bawah, jangan mulai dari nol: isi minimal {$min} kata (kembangkan bagian yang tipis sesuai aturan 1b, tambah bagian <h2> bila perlu), paragraf pembuka tanpa heading dengan focus keyword di kalimat pertama, focus keyword persis di judul, 4-6 bagian <h2>, <h3> hanya di dalam <h2>, FAQ 3-5 item, tanpa mengarang fakta spesifik.\n<draft>\n" . wp_json_encode( $parsed, JSON_UNESCAPED_UNICODE ) . "\n</draft>";
 			try {
 				$res2    = $provider->generate( $row, $transcript, $feedback, $opts );

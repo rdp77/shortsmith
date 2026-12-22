@@ -177,6 +177,7 @@
 
 	var el = {
 		state: $('[data-ss=state]', job), msg: $('[data-ss=msg]', job), logs: $('[data-ss=logs]', job),
+		queue: $('[data-ss=queue]', job), count: $('[data-ss=queue-count]', job), jobs: $('[data-ss=jobs]', job),
 		next: $('[data-ss=next]', job), last: $('[data-ss=last]', job),
 		bar: $('.ss-progress__bar', job), wrap: $('.ss-progress', job), sync: $('[data-ss-sync]', job)
 	};
@@ -188,7 +189,6 @@
 		note = text;
 		if (el.msg.textContent !== text) { el.msg.textContent = text; }
 	}
-	var lastReq = { dry: '0', video_id: '', mode: '', langs: '' };
 
 	function localTime(s) {
 		var d = new Date(String(s).replace(' ', 'T') + 'Z');
@@ -200,7 +200,37 @@
 		return k.length ? ' (' + k.map(function (x) { return x + ': ' + stats[x]; }).join(', ') + ')' : '';
 	}
 
+	/** Waiting jobs. Rebuilt only when the list changes, so keyboard focus stays on a button. */
+	function renderQueue(jobs) {
+		var key = JSON.stringify(jobs);
+		if (el.jobs.dataset.key === key) { return; }
+		el.jobs.dataset.key = key;
+		el.queue.hidden = !jobs.length;
+		el.count.textContent = jobs.length;
+		el.jobs.textContent = '';
+		jobs.forEach(function (j) {
+			var li = document.createElement('li');
+			var s = document.createElement('span');
+			s.textContent = j.label;
+			var b = document.createElement('button');
+			b.type = 'button';
+			b.className = 'button button-small';
+			b.textContent = 'Batalkan';
+			b.setAttribute('aria-label', 'Batalkan: ' + j.label);
+			b.addEventListener('click', function () {
+				b.disabled = true;
+				post({ action: 'shortsmith_cancel_job', job: j.id }).then(function (res) {
+					toast(res && res.data && res.data.message || 'Permintaan ditolak.');
+					loop();
+				}).catch(function (err) { toast(err.message); b.disabled = false; });
+			});
+			li.appendChild(s); li.appendChild(b);
+			el.jobs.appendChild(li);
+		});
+	}
+
 	function render(d) {
+		renderQueue(d.jobs || []);
 		var active = d.running || d.queued > 0;
 		el.state.className = 'ss-badge ss-badge--' + (d.running ? 'info' : (d.queued ? 'warn' : 'success'));
 		el.state.textContent = d.running ? (d.dry ? 'Dry-run berjalan' : 'Berjalan') : (d.queued ? 'Menunggu cron' : 'Idle');
@@ -214,6 +244,7 @@
 		var msg = d.message || '';
 		if (d.running && d.total > 0) { msg += ' [' + d.processed + '/' + d.total + ']'; }
 		if (!active && d.finished) { msg = (d.ok ? 'Run terakhir selesai' : 'Run terakhir selesai dengan error') + statsText(d.stats) + '.'; }
+		if (d.queued && !d.running) { msg = 'Menunggu cron mengambil job...'; }
 		if (d.queued > 20 && !d.running) {
 			msg = 'Job belum diambil WP-Cron setelah ' + d.queued + ' detik. Cron mungkin tidak aktif atau loopback diblokir. Gunakan tombol "Jalankan langsung".';
 			el.sync.hidden = false;
@@ -429,7 +460,6 @@
 	}
 
 	function start(req, btnsToLock) {
-		lastReq = req;
 		var buttons = btnsToLock || [];
 		buttons.forEach(function (x) { x.disabled = true; });
 		say('Mengirim permintaan...');
@@ -437,11 +467,12 @@
 
 		var data = { action: 'shortsmith_run_start', dry: req.dry, video_id: req.video_id, mode: req.mode, langs: req.langs || '' };
 		post(data).then(function (res) {
-			if (!res.success) { say('Permintaan ditolak.'); return; }
+			if (!res.success) { throw new Error((res.data && res.data.message) || 'Permintaan ditolak.'); }
+			toast(res.data.message); // The status line shows the running job, so the answer needs its own place.
 			if (res.data.started === false) { say(res.data.message); return; }
 			note = '';
 			loop();
-		}).catch(function (err) { say(err.message); })
+		}).catch(function (err) { say(err.message); toast(err.message); })
 			.then(function () { buttons.forEach(function (x) { x.disabled = false; }); });
 	}
 
@@ -464,6 +495,7 @@
 			return post({ action: 'shortsmith_fetch_videos', since: since }).then(function (res) {
 				if (!res || !res.success) { throw new Error((res && res.data && res.data.message) || 'Permintaan ditolak.'); }
 				var d = res.data;
+				if (!d.stats) { return d; } // Another job is running, so this one waits in the queue.
 				Object.keys(d.stats).forEach(function (k) {
 					total[k] = k === 'failed_channels' ? d.stats[k] : (total[k] || 0) + d.stats[k];
 				});
@@ -472,11 +504,12 @@
 		}
 
 		step('').then(function (d) {
+			if (!d.stats) { toast(d.message); return ''; }
 			var text = (total.new_shorts || 0) + ' Shorts baru, ' + (total.not_shorts || 0) + ' bukan Shorts, ' + (total.corrected || 0) + ' video lama dikoreksi.';
 			if (total.failed_channels) { text += ' ' + total.failed_channels + ' channel gagal, lihat log.'; }
 			if (!d.ok) { text = 'Gagal mengambil data YouTube, lihat log di bawah. ' + text; }
 			return text;
-		}).catch(function (err) { return err.message; }).then(function (text) {
+		}).catch(function (err) { toast(err.message); return err.message; }).then(function (text) {
 			buttons.forEach(function (x) { x.disabled = false; });
 			say(text);
 			loop();
@@ -531,7 +564,7 @@
 		note = '';
 		el.msg.textContent = 'Menjalankan langsung... jangan tutup halaman ini.';
 		loop();
-		post({ action: 'shortsmith_run_sync', dry: lastReq.dry, video_id: lastReq.video_id, mode: lastReq.mode, langs: lastReq.langs || '' }).then(function () { loop(); })
+		post({ action: 'shortsmith_run_sync' }).then(function () { loop(); })
 			.catch(function (err) { say(err.message + ' (run mungkin tetap berjalan di server; cek Log)'); })
 			.then(function () { el.sync.disabled = false; });
 	});

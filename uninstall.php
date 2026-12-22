@@ -15,6 +15,7 @@ if ( empty( $settings['uninstall_delete'] ) ) {
 
 $wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}shortsmith_videos" ); // phpcs:ignore WordPress.DB.PreparedSQL
 $wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}shortsmith_logs" ); // phpcs:ignore WordPress.DB.PreparedSQL
+$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}shortsmith_jobs" ); // phpcs:ignore WordPress.DB.PreparedSQL
 $wpdb->query( "DELETE FROM {$wpdb->postmeta} WHERE meta_key LIKE '\_shortsmith\_%'" ); // phpcs:ignore WordPress.DB.PreparedSQL
 
 foreach ( [ 'shortsmith_settings', 'shortsmith_migrations', 'shortsmith_db_version', 'shortsmith_migration_error', 'shortsmith_last_run', 'shortsmith_last_attempt', 'shortsmith_err_state', 'shortsmith_activated_at', 'shortsmith_progress', 'shortsmith_lock', 'shortsmith_usage' ] as $option ) {

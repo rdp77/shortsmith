@@ -84,6 +84,12 @@
 @keyframes ss-stripe{to{background-position:16px 0,0 0}}
 .ss-job__msg{margin:10px 0 0;font-weight:500}
 .ss-job__msg:empty{display:none}
+.ss-queue{margin:14px 0 0;padding:12px 14px;border:1px solid var(--ss-line);border-radius:var(--ss-r);background:var(--ss-surface)}
+.ss-queue[hidden]{display:none}
+.ss-queue h3{margin:0 0 6px;font-size:13px;color:inherit}
+.ss-queue ol{margin:0;padding:0;list-style:none}
+.ss-queue li{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0;padding:6px 0;border-top:1px solid var(--ss-line-soft)}
+.ss-queue li>span{min-width:0;overflow-wrap:anywhere}
 .ss-loglist{margin:12px 0 0;padding:0;list-style:none;max-height:260px;overflow:auto;font-size:12.5px;border-top:1px solid var(--ss-line-soft)}
 .ss-loglist:empty{display:none}
 .ss-loglist li{display:flex;gap:10px;align-items:baseline;padding:7px 0;border-bottom:1px solid var(--ss-line-soft)}

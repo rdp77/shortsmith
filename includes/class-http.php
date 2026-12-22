@@ -23,6 +23,7 @@ class Http {
 				$args['body'] = is_string( $body ) ? $body : wp_json_encode( $body );
 			}
 
+			Lock::touch();
 			$res = wp_remote_request( $url, $args );
 
 			if ( is_wp_error( $res ) ) {

@@ -20,7 +20,6 @@ class Progress {
 		return array_merge(
 			[
 				'running'   => false,
-				'queued'    => 0,
 				'dry'       => false,
 				'only'      => '',
 				'started'   => 0,
@@ -36,11 +35,6 @@ class Progress {
 		);
 	}
 
-	/** A run request is scheduled but not yet picked up by cron. */
-	public static function queue( bool $dry ): void {
-		self::merge( [ 'queued' => time(), 'dry' => $dry, 'message' => 'Menunggu cron mengambil job...' ] );
-	}
-
 	public static function start( bool $dry, string $only ): void {
 		global $wpdb;
 		$max = (int) $wpdb->get_var( 'SELECT MAX(id) FROM ' . Db::table( 'logs' ) ); // phpcs:ignore WordPress.DB.PreparedSQL
@@ -48,7 +42,6 @@ class Progress {
 			self::OPTION,
 			[
 				'running'   => true,
-				'queued'    => 0,
 				'dry'       => $dry,
 				'only'      => $only,
 				'started'   => time(),
