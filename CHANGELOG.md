@@ -2,6 +2,15 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.17.0] - 2026-12-23
+
+### Added
+- **A job whose PHP process died continues automatically**, about 10 minutes later. Languages that were already written are kept, so only the unfinished AI call is repeated. A job that dies 4 times at the same point is removed from the queue and reported in the Log.
+
+### Changed
+- After 60 seconds of work, a job continues in a new request, also in the middle of a video (between two AI steps). Before, one video with several languages always ran in a single long request, which some hosts kill. This now also applies to completing languages and updating old articles.
+- **Run directly on this page** repeats by itself until the queue is empty.
+
 ## [0.16.0] - 2026-12-22
 
 ### Changed

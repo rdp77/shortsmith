@@ -8,12 +8,8 @@ defined( 'ABSPATH' ) || exit;
  * detect duplicates, build the article (with AI or straight from the transcript), quality gate, publish.
  */
 class Pipeline {
-	/**
-	 * Seconds one web request may spend on the queue before the rest continues in a new request.
-	 * One video can take minutes (transcript polling, one AI call per language plus rewrites), and php-fpm
-	 * or a proxy kills long requests. Checked between videos only, never in the middle of one.
-	 */
-	const REQUEST_BUDGET = 120;
+	/** Starts of one job without any progress in between. A video is given up after 3, so the rest of a general run still gets its turn. */
+	const MAX_STARTS = 4;
 
 	/** Same idea for fetch(), which answers the browser directly, so it must stay below common 60 second proxy limits. */
 	const FETCH_BUDGET = 25;
@@ -21,10 +17,23 @@ class Pipeline {
 	/** Whether the last job got the run lock. false = nothing was done, try again later. */
 	public bool $started = false;
 
+	/** Queue row this run works for. 0 = called directly. */
+	private int $job;
+
+	/** Times the job was started since its last progress. More than 1 = the previous process died. */
+	private int $starts = 0;
+
+	/** Whether the rest of the job waits for a new request. */
+	private bool $paused = false;
+
+	/** @var array<string,array<string,array>> video ID => language => draft or error, see write(). */
+	private array $drafts = [];
+
 	private Duplicate_Detector $dups;
 	private Publisher $publisher;
 
-	public function __construct() {
+	public function __construct( int $job = 0 ) {
+		$this->job       = $job;
 		$this->dups      = new Duplicate_Detector();
 		$this->publisher = new Publisher();
 	}
@@ -43,14 +52,12 @@ class Pipeline {
 		if ( $fresh ) {
 			update_option( 'shortsmith_last_attempt', time(), false ); // Proof the cron fired, whether or not it succeeds.
 		}
-		$next = null; // [videos left, run start] when the queue continues in another request.
 
 		[ $stats, $ok ] = $this->locked(
 			'run',
 			$dry,
 			$only,
-			function ( array &$stats ) use ( $dry, $only, $use_ai, $limit, $since, $fresh, &$next ): bool {
-				$this->recover_stuck();
+			function ( array &$stats ) use ( $dry, $only, $use_ai, $limit, $since, $fresh ): bool {
 				$ai_now = $use_ai ?? ! empty( Settings::get( 'ai_enabled' ) );
 				Logger::info( 'run_start', ( $dry ? 'Dry-run' : 'Run' ) . ( $only ? " for video {$only}" : '' ) . ( '' !== $since ? ' (continued)' : '' ) . ( $ai_now ? ' (with AI)' : ' (without AI)' ) . ' started.' );
 
@@ -66,15 +73,15 @@ class Pipeline {
 				$queue = $this->queue( $only, $limit, $since );
 				Progress::merge( [ 'total' => count( $queue ), 'message' => $queue ? 'Processing the queue...' : 'No videos to process.' ] );
 
-				$began = time();
+				// Reading the queue is no progress: keep the number of starts, or a job that always dies would restart forever.
+				$this->checkpoint( [ 'since' => '' === $only ? $start : '', 'video_limit' => count( $queue ), 'attempts' => max( 1, $this->starts ) ] );
 				foreach ( $queue as $i => $row ) {
 					if ( $ai_now && Usage::exceeded() ) {
 						$this->budget_notice( count( $queue ) - $i );
 						break;
 					}
-					if ( $i > 0 && '' === $only && $this->out_of_time( $began ) ) {
-						$next = [ count( $queue ) - $i, $start ];
-						Logger::info( 'run_continued', "Time limit per request reached, {$next[0]} videos continue in the next request." );
+					if ( $i > 0 && '' === $only && $this->out_of_time() ) {
+						$this->paused = true;
 						break;
 					}
 					Lock::touch();
@@ -84,16 +91,20 @@ class Pipeline {
 						continue;
 					}
 					Progress::merge( [ 'processed' => $i, 'message' => 'Processing: ' . ( $row['title'] ?: $row['video_id'] ) ] );
-					$status           = $this->process( $row, $dry, $use_ai );
+					$status = $this->process( $row, $dry, $use_ai );
+					if ( $this->paused ) {
+						break;
+					}
+					$this->video_done( (string) $row['video_id'], count( $queue ) - $i - 1 );
 					$stats[ $status ] = ( $stats[ $status ] ?? 0 ) + 1;
 					Progress::merge( [ 'processed' => $i + 1, 'stats' => $stats ] );
 				}
 
 				if ( '' === $only ) {
-					if ( ! $next ) {
+					if ( ! $this->paused ) {
 						$this->watch();
 					}
-					$this->summary( $stats, $dry, (bool) $next );
+					$this->summary( $stats, $dry, $this->paused );
 				}
 
 				Logger::info( 'run_end', 'Run finished.', '', $stats );
@@ -101,12 +112,7 @@ class Pipeline {
 			}
 		);
 
-		// Scheduled after the lock is released, otherwise the continuation could find it still held.
-		if ( $next ) {
-			Jobs::add( [ 'kind' => 'run', 'dry' => (int) $dry, 'mode' => Scheduler::ai_to_mode( $use_ai ), 'video_limit' => $next[0], 'since' => $next[1] ] );
-			Scheduler::kick();
-		}
-		if ( $ok && '' === $only && ! $next ) {
+		if ( $ok && '' === $only && ! $this->paused ) {
 			update_option( 'shortsmith_last_run', time(), false );
 			$this->heartbeat();
 		}
@@ -133,18 +139,64 @@ class Pipeline {
 				Progress::merge( [ 'message' => 'Rechecking the type of older videos...' ] );
 				$done = $this->recheck_shorts( $stats, $since, $deadline );
 				if ( ! $done ) {
+					$this->pause_fetch( $since );
 					return true;
 				}
 				Progress::merge( [ 'message' => 'Fetching the video list from every channel...' ] );
-				return $this->discover( $stats, $deadline, $done );
+				$ok = $this->discover( $stats, $deadline, $done );
+				if ( $ok && ! $done ) {
+					$this->pause_fetch( $since );
+				}
+				return $ok;
 			}
 		);
 		return [ 'ok' => $ok, 'done' => $done || ! $ok, 'since' => $since, 'stats' => $stats ];
 	}
 
-	/** WP-CLI has no request timeout, so it processes the whole queue in one go. */
-	private function out_of_time( int $began ): bool {
-		return ! ( defined( 'WP_CLI' ) && WP_CLI ) && time() - $began >= self::REQUEST_BUDGET;
+	private function pause_fetch( string $since ): void {
+		$this->paused = true;
+		$this->checkpoint( [ 'since' => $since ] );
+	}
+
+	/** Only a queued job can continue later. A direct call (WP-CLI) works through everything at once. */
+	private function out_of_time(): bool {
+		return $this->job && Scheduler::out_of_time();
+	}
+
+	/** Stores the progress of the job, so a new request continues here, whether this one pauses or dies. */
+	private function checkpoint( array $data = [] ): void {
+		if ( $this->job ) {
+			Jobs::save( $this->job, $data + [ 'attempts' => 1, 'drafts' => $this->drafts ? (string) wp_json_encode( $this->drafts ) : null ] );
+		}
+	}
+
+	/** One video of the job is finished: its drafts are no longer needed. */
+	private function video_done( string $vid, int $left ): void {
+		unset( $this->drafts[ $vid ] );
+		$this->checkpoint( [ 'video_limit' => max( 1, $left ) ] ); // 0 would mean "no limit given".
+	}
+
+	/**
+	 * Loads the job after the lock was acquired.
+	 *
+	 * @return bool false when there is nothing to do: the job is gone, or its process died too often.
+	 */
+	private function begin_job(): bool {
+		if ( ! $this->job ) {
+			return true;
+		}
+		$job = Jobs::begin( $this->job );
+		if ( ! $job ) {
+			$this->started = false;
+			return false;
+		}
+		$this->starts = (int) $job['attempts'];
+		$this->drafts = (array) json_decode( (string) $job['drafts'], true );
+		if ( $this->starts <= self::MAX_STARTS ) {
+			return true;
+		}
+		Notifier::error( 'job_given_up', 'The job "' . Jobs::label( $job ) . '" was removed from the queue: its PHP process died ' . self::MAX_STARTS . ' times at the same point. Check the PHP error_log of the server for the cause, then start the job again.', [], (string) $job['video_id'] );
+		return false;
 	}
 
 	/**
@@ -162,16 +214,29 @@ class Pipeline {
 			return [ $stats, false ];
 		}
 		@set_time_limit( 0 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
-		Progress::start( $dry, $only );
 
 		$ok = false;
 		try {
+			$this->recover_stuck();
+			if ( ! $this->begin_job() ) {
+				return [ $stats, false ];
+			}
+			Progress::start( $dry, $only );
 			$ok = $work( $stats );
 		} catch ( \Throwable $e ) {
+			$this->paused = false;
 			$label = [ 'fetch' => 'Fetching YouTube data', 'complete' => 'Completing languages', 'refresh' => 'Updating articles' ][ $kind ] ?? 'Run';
 			Notifier::error( "{$kind}_crashed", "{$label} stopped because of an unexpected error: " . $e->getMessage(), Logger::exception_context( $e, [ 'stats' => $stats ] ), $only );
 		} finally {
-			Progress::finish( $stats, $ok ); // Before the release: "running" without a lock means the process died.
+			// All before the release: "running" without a lock means the process died, and another worker must not see a finished job.
+			if ( $this->started ) {
+				if ( $this->paused ) {
+					Jobs::save( $this->job, [ 'attempts' => 0 ] );
+				} elseif ( $this->job ) {
+					Jobs::remove( $this->job );
+				}
+				Progress::finish( $stats, $ok, $this->paused );
+			}
 			Lock::release();
 		}
 		return [ $stats, $ok ];
@@ -188,8 +253,8 @@ class Pipeline {
 		if ( ! $ids ) {
 			return;
 		}
-		$wpdb->query( $wpdb->prepare( "UPDATE {$t} SET status = 'failed', error = %s, updated_at = %s WHERE status = 'processing'", 'The previous process stopped halfway (timeout or PHP fatal error). It will be retried automatically.', Db::now() ) ); // phpcs:ignore WordPress.DB.PreparedSQL
-		Notifier::error( 'stuck_recovered', count( $ids ) . ' videos were stuck in the processing status because the previous run died. They were set to failed so they are retried. Check the PHP error_log of the server for the cause.', [ 'video_ids' => $ids ] );
+		$wpdb->query( $wpdb->prepare( "UPDATE {$t} SET status = IF( attempts < 3, 'pending', 'failed' ), error = %s, updated_at = %s WHERE status = 'processing'", 'The previous process stopped halfway (timeout or PHP fatal error). It is retried automatically, up to 3 times.', Db::now() ) ); // phpcs:ignore WordPress.DB.PreparedSQL
+		Notifier::error( 'stuck_recovered', count( $ids ) . ' videos were stuck in the processing status because the previous run died. They are retried automatically, up to 3 times. Check the PHP error_log of the server for the cause.', [ 'video_ids' => $ids ] );
 	}
 
 	/**
@@ -476,6 +541,10 @@ class Pipeline {
 				Notifier::notice( 'languages_failed', $missing_note[0], [ 'posts' => $res['posts'] ], $vid );
 			}
 			return $res['status'];
+		} catch ( Paused $e ) {
+			// Back to waiting. "failed" would not be picked up again by the same run.
+			$this->update( $id, [ 'status' => 'failed' === $row['status'] ? 'pending' : $row['status'], 'attempts' => (int) $row['attempts'] ] );
+			return 'paused';
 		} catch ( \Throwable $e ) {
 			// HTTP 429 (rate limit / quota) is temporary and not the video's fault: do not use up its 3 attempts.
 			$attempts = 429 === (int) $e->getCode() ? (int) $row['attempts'] : (int) $row['attempts'] + 1;
@@ -547,7 +616,11 @@ class Pipeline {
 	 *
 	 * @param string[]   $langs  First = written from the transcript (when $source is null).
 	 * @param array|null $source Existing source article (complete languages mode): every language is optional.
+	 * Every draft and every final version is stored with the job. When the request ran long enough the rest is left to
+	 * a new request, and when the process dies only the unfinished AI call is repeated.
+	 *
 	 * @return array{0:array,1:array{in:int,out:int},2:string,3:bool,4:array<string,string>} [articles, tokens, model, rewritten, failed lang => error]
+	 * @throws Paused When the rest continues in a new request.
 	 * @throws \Throwable When the required first article fails, or every language fails.
 	 */
 	private function write( Provider $provider, array $row, string $transcript, int $min, array $langs, ?array $source = null ): array {
@@ -556,36 +629,55 @@ class Pipeline {
 		$model    = '';
 		$rewrote  = false;
 		$failed   = [];
-		$required = null === $source;
 		$last     = null;
+		$vid      = (string) $row['video_id'];
+		$title    = $row['title'] ?: $vid;
+		$worked   = false; // At least one step per request, otherwise a slow start would pause forever.
 
 		foreach ( $langs as $lang ) {
-			Lock::touch();
-			Progress::merge( [ 'message' => 'AI is writing in ' . Languages::name( $lang ) . ': ' . ( $row['title'] ?: $row['video_id'] ) ] );
-			try {
-				[ $parsed, $u, $model, $rw ] = $this->generate( $provider, $row, $transcript, $min, [ $lang ], $source );
-			} catch ( \Throwable $e ) {
-				if ( $required ) {
-					throw $e;
+			$name  = Languages::name( $lang );
+			$draft = $this->drafts[ $vid ][ $lang ] ?? null;
+			while ( ! $draft || ! $draft['done'] ) {
+				if ( $worked && $this->out_of_time() ) {
+					$this->paused = true;
+					Logger::info( 'job_paused', "Time limit per request reached, the {$name} version continues in a new request.", $vid );
+					throw new Paused();
 				}
-				$last            = $e;
-				$failed[ $lang ] = mb_substr( $e->getMessage(), 0, 150 );
-				Logger::warning( 'language_failed', 'The ' . Languages::name( $lang ) . ' version could not be created: ' . $e->getMessage(), (string) $row['video_id'], Logger::exception_context( $e, [ 'lang' => $lang ] ) );
+				$worked = true;
+				Lock::touch();
+				Progress::merge( [ 'message' => ( $draft ? "AI is revising the draft in {$name}: " : "AI is writing in {$name}: " ) . $title ] );
+				try {
+					$draft = $draft
+						? $this->revise( $provider, $row, $transcript, $min, $lang, $source, $draft )
+						: $this->draft( $provider, $row, $transcript, $min, $lang, $source );
+				} catch ( \Throwable $e ) {
+					if ( null === $source ) {
+						throw $e;
+					}
+					$last  = $e;
+					$draft = [ 'done' => true, 'error' => mb_substr( $e->getMessage(), 0, 150 ) ];
+					Logger::warning( 'language_failed', "The {$name} version could not be created: " . $e->getMessage(), $vid, Logger::exception_context( $e, [ 'lang' => $lang ] ) );
+				}
+				$this->drafts[ $vid ][ $lang ] = $draft;
+				$this->checkpoint();
+				if ( $draft['done'] && ! isset( $draft['error'] ) ) {
+					Logger::info( 'language_written', "AI finished writing the {$name} version" . ( $draft['rewrote'] ? ' (with 1 revision)' : '' ) . '.', $vid );
+				}
+			}
+			if ( isset( $draft['error'] ) ) {
+				$failed[ $lang ] = $draft['error'];
 				continue;
 			}
-			$articles[ $lang ] = $parsed[ $lang ];
-			Logger::info( 'language_written', 'AI finished writing the ' . Languages::name( $lang ) . ' version' . ( $rw ? ' (with 1 revision)' : '' ) . '.', (string) $row['video_id'] );
-			$usage['in']      += $u['in'];
-			$usage['out']     += $u['out'];
-			$rewrote           = $rewrote || $rw;
-			if ( null === $source ) {
-				$source = self::as_source( $lang, $parsed[ $lang ] );
-			}
-			$required = false;
+			$articles[ $lang ] = $draft['article'];
+			$model             = $draft['model'];
+			$usage['in']      += $draft['usage']['in'];
+			$usage['out']     += $draft['usage']['out'];
+			$rewrote           = $rewrote || $draft['rewrote'];
+			$source            = $source ?? self::as_source( $lang, $draft['article'] );
 		}
 
-		if ( ! $articles && $last ) {
-			throw $last;
+		if ( ! $articles && $failed ) {
+			throw $last ?? new \RuntimeException( implode( '; ', $failed ) );
 		}
 		return [ $articles, $usage, $model, $rewrote, $failed ];
 	}
@@ -596,48 +688,54 @@ class Pipeline {
 	}
 
 	/**
-	 * Generate with AI. If the quality gate finds problems (too short, structure, missing focus keyword,
-	 * FAQ count, etc.), request one revision of that draft with the problem list as notes.
+	 * First version of one language.
 	 *
-	 * @param string[]   $langs  Output languages.
 	 * @param array|null $source Source article (translation mode).
-	 * @return array{0:array,1:array{in:int,out:int},2:string,3:bool} [articles per language, tokens, model, rewritten]
+	 * @return array{article:array,usage:array{in:int,out:int},model:string,rewrote:bool,done:bool} done false = revise() must run.
 	 */
-	private function generate( Provider $provider, array $row, string $transcript, int $min, array $langs, ?array $source = null ): array {
-		$opts    = [ 'langs' => $langs, 'source' => $source ];
-		$res     = $provider->generate( $row, $transcript, '', $opts );
-		$usage   = $res['usage'];
+	private function draft( Provider $provider, array $row, string $transcript, int $min, string $lang, ?array $source ): array {
+		$opts  = [ 'langs' => [ $lang ], 'source' => $source ];
+		$res   = $provider->generate( $row, $transcript, '', $opts );
+		$usage = $res['usage'];
 		try {
-			$parsed = $this->parse_output( $res, $langs, $row );
+			$parsed = $this->parse_output( $res, [ $lang ], $row );
 		} catch ( \RuntimeException $e ) { // Models return broken JSON now and then; the same request usually works the second time.
 			$res          = $provider->generate( $row, $transcript, '', $opts );
 			$usage['in']  += $res['usage']['in'];
 			$usage['out'] += $res['usage']['out'];
-			$parsed       = $this->parse_output( $res, $langs, $row );
+			$parsed       = $this->parse_output( $res, [ $lang ], $row );
 		}
-		$model   = $res['model'];
-		$issues  = $this->problems( $parsed, $min, (string) $row['title'] );
-		$rewrote = false;
+		return [
+			'article' => $parsed[ $lang ],
+			'usage'   => $usage,
+			'model'   => $res['model'],
+			'rewrote' => false,
+			'done'    => ! $this->problems( $parsed, $min, (string) $row['title'] ),
+		];
+	}
 
-		if ( $issues ) {
-			// Revising the draft (instead of starting over) keeps what was good and makes reaching the length easier.
-			Progress::merge( [ 'message' => 'AI is revising the draft in ' . implode( ', ', array_map( [ Languages::class, 'name' ], $langs ) ) . ': ' . ( $row['title'] ?: $row['video_id'] ) ] );
-			$feedback = 'Draf sebelumnya bermasalah: ' . implode( '; ', $issues ) . ".\nPerbaiki draf di bawah, jangan mulai dari nol: isi minimal {$min} kata (kembangkan bagian yang tipis sesuai aturan 1b, tambah bagian <h2> bila perlu), paragraf pembuka tanpa heading dengan focus keyword di kalimat pertama, focus keyword persis di judul, 4-6 bagian <h2>, <h3> hanya di dalam <h2>, FAQ 3-5 item, tanpa mengarang fakta spesifik.\n<draft>\n" . wp_json_encode( $parsed, JSON_UNESCAPED_UNICODE ) . "\n</draft>";
-			try {
-				$res2    = $provider->generate( $row, $transcript, $feedback, $opts );
-				$parsed2 = $this->parse_output( $res2, $langs, $row );
-				$usage['in']  += $res2['usage']['in'];
-				$usage['out'] += $res2['usage']['out'];
-				if ( count( $this->problems( $parsed2, $min, (string) $row['title'] ) ) <= count( $issues ) ) {
-					$parsed  = $parsed2;
-					$model   = $res2['model'];
-					$rewrote = true;
-				}
-			} catch ( \Throwable $e ) {
-				Logger::warning( 'rewrite_failed', 'The rewrite failed, using the first draft: ' . $e->getMessage(), (string) $row['video_id'], Logger::exception_context( $e, [ 'draft_issues' => $issues ] ) );
+	/**
+	 * One revision of a draft with quality gate problems (too short, structure, missing focus keyword, FAQ count, etc.).
+	 * Revising (instead of starting over) keeps what was good and makes reaching the length easier.
+	 *
+	 * @return array Same shape as draft(), always done.
+	 */
+	private function revise( Provider $provider, array $row, string $transcript, int $min, string $lang, ?array $source, array $draft ): array {
+		$draft['done'] = true;
+		$issues        = $this->problems( [ $lang => $draft['article'] ], $min, (string) $row['title'] );
+		$feedback = 'Draf sebelumnya bermasalah: ' . implode( '; ', $issues ) . ".\nPerbaiki draf di bawah, jangan mulai dari nol: isi minimal {$min} kata (kembangkan bagian yang tipis sesuai aturan 1b, tambah bagian <h2> bila perlu), paragraf pembuka tanpa heading dengan focus keyword di kalimat pertama, focus keyword persis di judul, 4-6 bagian <h2>, <h3> hanya di dalam <h2>, FAQ 3-5 item, tanpa mengarang fakta spesifik.\n<draft>\n" . wp_json_encode( [ $lang => $draft['article'] ], JSON_UNESCAPED_UNICODE ) . "\n</draft>";
+		try {
+			$res    = $provider->generate( $row, $transcript, $feedback, [ 'langs' => [ $lang ], 'source' => $source ] );
+			$parsed = $this->parse_output( $res, [ $lang ], $row );
+			$draft['usage']['in']  += $res['usage']['in'];
+			$draft['usage']['out'] += $res['usage']['out'];
+			if ( count( $this->problems( $parsed, $min, (string) $row['title'] ) ) <= count( $issues ) ) {
+				$draft = [ 'article' => $parsed[ $lang ], 'model' => $res['model'], 'rewrote' => true ] + $draft;
 			}
+		} catch ( \Throwable $e ) {
+			Logger::warning( 'rewrite_failed', 'The rewrite failed, using the first draft: ' . $e->getMessage(), (string) $row['video_id'], Logger::exception_context( $e, [ 'draft_issues' => $issues ] ) );
 		}
-		return [ $parsed, $usage, $model, $rewrote ];
+		return $draft;
 	}
 
 	/** Parse an AI answer. An unusable answer is logged in full, otherwise there is no way to tell what broke it. */
@@ -671,14 +769,15 @@ class Pipeline {
 	 *
 	 * @param string   $only  A specific video ID, or empty for every video with missing languages.
 	 * @param string[] $langs Requested languages (empty = every missing target language).
+	 * @param int      $limit Videos left (continuation). 0 = "max videos per run" setting.
 	 * @return array<string,int> stats: completed, skipped, failed.
 	 */
-	public function run_complete( string $only = '', array $langs = [] ): array {
+	public function run_complete( string $only = '', array $langs = [], int $limit = 0 ): array {
 		[ $stats ] = $this->locked(
 			'complete',
 			false,
 			$only,
-			function ( array &$stats ) use ( $only, $langs ): bool {
+			function ( array &$stats ) use ( $only, $langs, $limit ): bool {
 				global $wpdb;
 				$targets = $langs ?: Languages::targets();
 				$t       = Db::table( 'videos' );
@@ -689,7 +788,7 @@ class Pipeline {
 					// Skip heavy columns (transcript, payload): only needed for videos actually processed, fetched in complete_one().
 					$rows = (array) $wpdb->get_results( "SELECT id, video_id, title, posts_json, post_id_id, post_id_en FROM {$t} WHERE status IN ('published','scheduled','drafted') AND ( posts_json IS NOT NULL OR post_id_id > 0 OR post_id_en > 0 ) ORDER BY updated_at ASC, id ASC", ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
 					$rows = array_values( array_filter( $rows, fn( $r ) => Languages::posts_map( $r ) && Languages::missing( $targets, Languages::posts_map( $r ) ) ) );
-					$rows = array_slice( $rows, 0, max( 1, (int) Settings::get( 'max_videos_per_run' ) ) );
+					$rows = array_slice( $rows, 0, $limit ?: max( 1, (int) Settings::get( 'max_videos_per_run' ) ) );
 				}
 
 				Logger::info( 'complete_start', 'Completing languages (' . implode( ', ', $targets ) . ') for ' . ( '' === $only ? count( $rows ) . ' videos' : "video {$only}" ) . '.' );
@@ -700,9 +799,17 @@ class Pipeline {
 						$this->budget_notice( count( $rows ) - $i );
 						break;
 					}
+					if ( $i > 0 && $this->out_of_time() ) {
+						$this->paused = true;
+						break;
+					}
 					Lock::touch();
 					Progress::merge( [ 'processed' => $i, 'message' => 'Completing languages: ' . ( $row['title'] ?: $row['video_id'] ) ] );
-					$status           = $this->complete_one( $row, $targets );
+					$status = $this->complete_one( $row, $targets );
+					if ( $this->paused ) {
+						break;
+					}
+					$this->video_done( (string) $row['video_id'], count( $rows ) - $i - 1 );
 					$stats[ $status ] = ( $stats[ $status ] ?? 0 ) + 1;
 					Progress::merge( [ 'processed' => $i + 1, 'stats' => $stats ] );
 				}
@@ -715,8 +822,11 @@ class Pipeline {
 
 	/** @return string completed | skipped | failed */
 	private function complete_one( array $row, array $targets ): string {
-		$vid   = (string) $row['video_id'];
-		$id    = (int) $row['id'];
+		$vid = (string) $row['video_id'];
+		$id  = (int) $row['id'];
+		if ( $this->starts > 1 && null !== Post_Sync::adopt( $row ) ) { // The dead process may have created posts it could not store.
+			$row = $this->row( $vid ) ?? $row;
+		}
 		$posts = Languages::posts_map( $row );
 
 		$missing = Languages::missing( $targets, $posts );
@@ -774,6 +884,8 @@ class Pipeline {
 				Logger::info( 'languages_completed', "Languages completed ({$res['status']}): {$summary}.", $vid );
 			}
 			return 'completed';
+		} catch ( Paused $e ) {
+			return 'paused';
 		} catch ( \Throwable $e ) {
 			// Video status is left unchanged: already published articles stay safe.
 			$this->update( $id, [ 'error' => mb_substr( "Completing languages failed [{$step}]: " . $e->getMessage(), 0, 500 ) ] );
@@ -787,16 +899,17 @@ class Pipeline {
 	/**
 	 * Rewrite published AI articles whose prompt version is older than Prompt::VERSION, in place.
 	 *
-	 * @param string $only A specific video ID, or empty for the oldest outdated videos (max videos per run).
+	 * @param string $only  A specific video ID, or empty for the oldest outdated videos (max videos per run).
+	 * @param int    $limit Videos left (continuation). 0 = "max videos per run" setting.
 	 * @return array<string,int> stats: refreshed, refreshed_partly, skipped, failed.
 	 */
-	public function run_refresh( string $only = '' ): array {
+	public function run_refresh( string $only = '', int $limit = 0 ): array {
 		[ $stats ] = $this->locked(
 			'refresh',
 			false,
 			$only,
-			function ( array &$stats ) use ( $only ): bool {
-				$rows = '' !== $only ? array_filter( [ $this->row( $only ) ] ) : self::outdated( max( 1, (int) Settings::get( 'max_videos_per_run' ) ) );
+			function ( array &$stats ) use ( $only, $limit ): bool {
+				$rows = '' !== $only ? array_filter( [ $this->row( $only ) ] ) : self::outdated( $limit ?: max( 1, (int) Settings::get( 'max_videos_per_run' ) ) );
 
 				Logger::info( 'refresh_start', 'Updating ' . ( '' === $only ? count( $rows ) . ' articles' : "the articles of video {$only}" ) . ' to prompt ' . Prompt::VERSION . '.' );
 				Progress::merge( [ 'total' => count( $rows ), 'message' => $rows ? 'Updating old articles...' : 'Every AI article already uses the latest prompt.' ] );
@@ -806,9 +919,17 @@ class Pipeline {
 						$this->budget_notice( count( $rows ) - $i );
 						break;
 					}
+					if ( $i > 0 && $this->out_of_time() ) {
+						$this->paused = true;
+						break;
+					}
 					Lock::touch();
 					Progress::merge( [ 'processed' => $i, 'message' => 'Updating: ' . ( $row['title'] ?: $row['video_id'] ) ] );
-					$status           = $this->refresh_one( $row );
+					$status = $this->refresh_one( $row );
+					if ( $this->paused ) {
+						break;
+					}
+					$this->video_done( (string) $row['video_id'], count( $rows ) - $i - 1 );
 					$stats[ $status ] = ( $stats[ $status ] ?? 0 ) + 1;
 					Progress::merge( [ 'processed' => $i + 1, 'stats' => $stats ] );
 				}
@@ -890,6 +1011,8 @@ class Pipeline {
 			);
 			Logger::info( 'article_refreshed', 'Articles updated to prompt ' . Prompt::VERSION . ': ' . implode( ', ', array_map( fn( $l, $p ) => strtoupper( $l ) . " #{$p}", array_keys( $updated ), $updated ) ) . '.', $vid );
 			return $complete ? 'refreshed' : 'refreshed_partly';
+		} catch ( Paused $e ) {
+			return 'paused';
 		} catch ( \Throwable $e ) {
 			// Status and live posts stay unchanged.
 			$this->update( $id, [ 'error' => mb_substr( "Updating the articles failed [{$step}]: " . $e->getMessage(), 0, 500 ) ] );

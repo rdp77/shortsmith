@@ -332,6 +332,14 @@ t( 'post sync: one live language is enough', Shortsmith\Post_Sync::video_status(
 t( 'post sync: scheduled', Shortsmith\Post_Sync::video_status( [ 'draft', 'future' ] ), 'scheduled' );
 t( 'post sync: drafts, trash, and deleted posts', Shortsmith\Post_Sync::video_status( [ 'draft', 'trash', '' ] ), 'drafted' );
 
+// ---- Scheduler::out_of_time
+$request_time             = $_SERVER['REQUEST_TIME'];
+$_SERVER['REQUEST_TIME'] = time();
+t( 'request budget: a new request may work', Shortsmith\Scheduler::out_of_time(), false );
+$_SERVER['REQUEST_TIME'] = time() - Shortsmith\Scheduler::WORK_SECONDS;
+t( 'request budget: used up', Shortsmith\Scheduler::out_of_time(), true );
+$_SERVER['REQUEST_TIME'] = $request_time;
+
 // ---- Jobs::label
 $label = fn( array $job ) => Shortsmith\Jobs::label( $job + Shortsmith\Jobs::DEFAULTS );
 t( 'job label: general run', $label( [] ), 'Process videos' );

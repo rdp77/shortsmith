@@ -582,7 +582,13 @@
 		note = '';
 		el.msg.textContent = 'Running directly... do not close this page.';
 		loop();
-		post({ action: 'shortsmith_run_sync' }).then(function () { loop(); })
+		(function next() {
+			return post({ action: 'shortsmith_run_sync' }).then(function (res) {
+				loop();
+				if (!res || !res.data || !res.data.more) { return; }
+				return new Promise(function (done) { setTimeout(done, 3000); }).then(next);
+			});
+		})()
 			.catch(function (err) { say(err.message + ' (the run may still be going on the server; check the Log)'); })
 			.then(function () { el.sync.disabled = false; });
 	});

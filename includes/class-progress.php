@@ -12,7 +12,8 @@ class Progress {
 		$p = self::stored();
 		if ( $p['running'] && ! Lock::held() ) {
 			// The process died before it could call finish().
-			$p = [ 'running' => false, 'message' => 'The last job stopped halfway (the PHP process died). Click "Process now" to continue with the remaining videos.' ] + $p;
+			$next = Jobs::count() ? 'It continues automatically.' : 'Click "Process now" to continue with the remaining videos.';
+			$p    = [ 'running' => false, 'message' => 'The last job stopped halfway (the PHP process died). ' . $next ] + $p;
 		}
 		return $p;
 	}
@@ -62,14 +63,14 @@ class Progress {
 		update_option( self::OPTION, array_merge( self::stored(), $data ), false );
 	}
 
-	public static function finish( array $stats, bool $ok ): void {
+	public static function finish( array $stats, bool $ok, bool $paused = false ): void {
 		self::merge(
 			[
 				'running'  => false,
 				'finished' => time(),
 				'ok'       => $ok,
 				'stats'    => $stats,
-				'message'  => $ok ? 'Done.' : 'Finished with errors. See the log.',
+				'message'  => $paused ? 'Continuing in a new request...' : ( $ok ? 'Done.' : 'Finished with errors. See the log.' ),
 			]
 		);
 	}

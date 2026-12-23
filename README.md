@@ -119,11 +119,11 @@ flowchart TD
 
 Any unexpected error marks the video `failed` and sends an email; it is retried on the next run (up to 3 attempts; HTTP 429 rate limits do not use up an attempt). A separate cleanup cron runs daily.
 
-**Job queue.** Heavy work (creating, completing, and refreshing articles, dry-runs, the weekly run) waits in the `shortsmith_jobs` table and runs one job at a time; the Job card lists waiting jobs and can cancel them. **Fetch YouTube data** runs directly, or waits when a job is running. Quick actions (marking Shorts, pulling to draft, transcripts, Polylang repair) always run immediately. A job whose process died blocks the queue for at most 10 minutes.
+**Job queue.** Heavy work (creating, completing, and refreshing articles, dry-runs, the weekly run) waits in the `shortsmith_jobs` table and runs one job at a time; the Job card lists waiting jobs and can cancel them. **Fetch YouTube data** runs directly, or waits when a job is running. Quick actions (marking Shorts, pulling to draft, transcripts, Polylang repair) always run immediately. A job stays in the table until it is finished. When its PHP process dies, it continues automatically after about 10 minutes and keeps the languages that were already written; after 4 deaths at the same point it is removed and reported in the Log.
 
 **Video status follows the posts.** When an article is published, scheduled, set to draft, or trashed in WordPress (or goes live at its scheduled time), the video moves to the matching tab. One published language is enough for **Published**.
 
-Long queues are split: after 120 seconds of work in one web request, the remaining videos continue in a new background request (WP-CLI processes everything at once). An optional **monthly AI token budget** (AI tab) stops AI processing for the rest of the month; the Job card shows this month's token usage.
+Long jobs are split: after 60 seconds of work in one web request, the rest continues in a new background request, also between two AI steps of one video (WP-CLI processes everything at once). An optional **monthly AI token budget** (AI tab) stops AI processing for the rest of the month; the Job card shows this month's token usage.
 
 1. The scheduler (weekly, site timezone) fetches the 50 latest uploads (RSS, limited to 15, is the fallback).
 2. New videos are checked for duration; only Shorts (≤ 180 seconds) continue.

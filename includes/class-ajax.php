@@ -476,7 +476,7 @@ class Ajax {
 			wp_send_json_error( [ 'message' => $e->getMessage() ] );
 		}
 		if ( ! $added ) {
-			wp_send_json_success( [ 'started' => false, 'message' => 'The same job is already in the queue.' ] );
+			wp_send_json_success( [ 'started' => false, 'message' => 'The same job is already running or in the queue.' ] );
 		}
 		if ( Lock::held() ) { // The running worker continues with it.
 			wp_send_json_success( [ 'started' => true, 'message' => 'Added to the queue, position ' . Jobs::count() . '. It starts automatically when the previous job is done.' ] );
@@ -491,12 +491,12 @@ class Ajax {
 		ignore_user_abort( true );
 		@set_time_limit( 0 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
 		Scheduler::work();
-		wp_send_json_success();
+		wp_send_json_success( [ 'more' => Jobs::count() && ! Lock::held() ] ); // The browser repeats the call.
 	}
 
 	public static function handle_cancel_job(): void {
 		self::guard();
-		$removed = Jobs::remove( absint( $_POST['job'] ?? 0 ) ); // phpcs:ignore WordPress.Security.NonceVerification
+		$removed = Jobs::cancel( absint( $_POST['job'] ?? 0 ) ); // phpcs:ignore WordPress.Security.NonceVerification
 		wp_send_json_success( [ 'message' => $removed ? 'Job cancelled.' : 'The job has already started or was already cancelled.' ] );
 	}
 

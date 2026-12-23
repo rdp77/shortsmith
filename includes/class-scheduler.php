@@ -10,14 +10,16 @@ defined( 'ABSPATH' ) || exit;
 class Scheduler {
 	const HOOK_RUN     = 'shortsmith_run';
 	const HOOK_NOW     = 'shortsmith_run_now'; // Works through the waiting jobs (see Jobs).
+	const HOOK_WATCH   = 'shortsmith_watch'; // Wakes the queue after a worker died.
 	const HOOK_CLEANUP = 'shortsmith_cleanup';
 
-	/** WordPress starts at most one cron request per minute, so a shorter request goes on with the next job itself. */
+	/** Seconds of work per request. WordPress starts at most one cron request per minute, so a shorter request goes on with the next job itself. */
 	const WORK_SECONDS = 60;
 
 	public static function boot(): void {
 		add_action( self::HOOK_RUN, [ self::class, 'handle_run' ] );
 		add_action( self::HOOK_NOW, [ self::class, 'work' ], 10, 0 );
+		add_action( self::HOOK_WATCH, [ self::class, 'work' ], 10, 0 );
 		add_action( self::HOOK_CLEANUP, [ Cleanup::class, 'run' ] );
 		add_action( 'init', [ self::class, 'ensure' ] );
 	}
@@ -63,39 +65,44 @@ class Scheduler {
 
 	/** Runs waiting jobs one at a time. The rest continues in a new request. */
 	public static function work(): void {
-		$began = time();
-		while ( ! Lock::held() && time() - $began < self::WORK_SECONDS ) {
-			$job = Jobs::claim();
-			if ( ! $job ) {
+		self::watch();
+		do {
+			$job = Lock::held() ? null : Jobs::next();
+			if ( ! $job || ! self::perform( $job ) ) {
 				return;
 			}
-			if ( ! self::perform( $job ) ) {
-				Jobs::restore( $job ); // Another process took the lock first.
-				return;
-			}
-		}
+		} while ( ! self::out_of_time() );
 		if ( Jobs::count() && ! Lock::held() ) {
 			self::kick();
 		}
 	}
 
+	/** php-fpm or a proxy kills long requests, so the rest of the work moves to a new one. WP-CLI has no such limit. */
+	public static function out_of_time(): bool {
+		return ! ( defined( 'WP_CLI' ) && WP_CLI ) && time() - (int) ( $_SERVER['REQUEST_TIME'] ?? 0 ) >= self::WORK_SECONDS;
+	}
+
+	/** A worker that gets killed cannot start its successor, so this event does it once the dead lock is stale. */
+	private static function watch(): void {
+		wp_clear_scheduled_hook( self::HOOK_WATCH );
+		if ( Jobs::next() ) {
+			wp_schedule_single_event( time() + Lock::TTL + 30, self::HOOK_WATCH );
+		}
+	}
+
 	/** @return bool false when the job did not start because another run holds the lock. */
 	private static function perform( array $job ): bool {
-		$pipeline = new Pipeline();
+		$pipeline = new Pipeline( (int) $job['id'] );
 		$vid      = (string) $job['video_id'];
 		switch ( $job['kind'] ) {
 			case 'fetch':
-				$since = '';
-				do {
-					$res   = $pipeline->fetch( $since );
-					$since = $res['since'];
-				} while ( ! $res['done'] );
+				$pipeline->fetch( (string) $job['since'] );
 				break;
 			case 'complete':
-				$pipeline->run_complete( $vid, Languages::parse( (string) $job['langs'] ) );
+				$pipeline->run_complete( $vid, Languages::parse( (string) $job['langs'] ), (int) $job['video_limit'] );
 				break;
 			case 'refresh':
-				$pipeline->run_refresh( $vid );
+				$pipeline->run_refresh( $vid, (int) $job['video_limit'] );
 				break;
 			default:
 				$pipeline->run( (bool) $job['dry'], $vid, self::mode_to_ai( (string) $job['mode'] ), (int) $job['video_limit'], (string) $job['since'] );
@@ -114,11 +121,6 @@ class Scheduler {
 	/** 'ai' => true, 'plain' => false, anything else => null (follow settings). */
 	public static function mode_to_ai( string $mode ): ?bool {
 		return 'ai' === $mode ? true : ( 'plain' === $mode ? false : null );
-	}
-
-	/** Inverse of mode_to_ai(). */
-	public static function ai_to_mode( ?bool $ai ): string {
-		return null === $ai ? '' : ( $ai ? 'ai' : 'plain' );
 	}
 
 	public static function next_run(): ?int {
