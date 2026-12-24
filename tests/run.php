@@ -13,6 +13,11 @@ function get_option( $key, $default = false ) {
 	return $default;
 }
 
+// Minimal stub: post 1 is a Shortsmith article, other posts are not.
+function get_post_meta( $id, $key, $single = false ) {
+	return 1 === $id && '_shortsmith_video_id' === $key ? 'AAAAAAAAAAA' : '';
+}
+
 use Shortsmith\{Youtube, Output_Parser, Quality_Gate, Schema, Pipeline, Duplicate_Detector, Scheduler, Notifier, Changelog, Supadata, Plain_Article, Polylang_Bridge, Languages, Prompt, Title, Title_Card, Featured_Image};
 
 $pass = 0;
@@ -426,6 +431,12 @@ t( 'featured: new keyword, new card', Featured_Image::fingerprint( 'Judul', 'lai
 t( 'featured: YouTube source', Featured_Image::is_youtube( 'https://i.ytimg.com/vi/AAAAAAAAAAA/maxresdefault.jpg' ), true );
 t( 'featured: other source', Featured_Image::is_youtube( 'https://example.com/i.ytimg.com/vi/a.jpg' ), false );
 t( 'featured: no source', Featured_Image::is_youtube( '' ), false );
+
+t( 'card: "<" before a number is kept', Title_Card::text( 'Kompres Gambar <100KB Tanpa Aplikasi' ), 'Kompres Gambar <100KB Tanpa Aplikasi' );
+t( 'card: "<" before a letter is kept', Title_Card::text( 'Jika a<b di <b>PHP</b>' ), 'Jika a<b di PHP' );
+t( 'featured: Polylang does not sync the image of an article', array_values( Featured_Image::skip_sync( [ 'a', '_thumbnail_id' ], true, 1 ) ), [ 'a' ] );
+t( 'featured: Polylang still copies the image to a new translation', Featured_Image::skip_sync( [ 'a', '_thumbnail_id' ], false, 1 ), [ 'a', '_thumbnail_id' ] );
+t( 'featured: other posts still sync their image', Featured_Image::skip_sync( [ 'a', '_thumbnail_id' ], true, 2 ), [ 'a', '_thumbnail_id' ] );
 
 echo "\n{$pass} passed, {$fail} failed\n";
 exit( $fail > 0 ? 1 : 0 );

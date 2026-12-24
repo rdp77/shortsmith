@@ -10,6 +10,21 @@ class Featured_Image {
 
 	private const YOUTUBE = 'https://i.ytimg.com/vi/';
 
+	public static function boot(): void {
+		add_filter( 'pll_copy_post_metas', [ self::class, 'skip_sync' ], 10, 3 );
+	}
+
+	/**
+	 * Every article language has its own image, so Polylang must not sync it between translations.
+	 *
+	 * @param string[] $keys Meta keys Polylang is about to copy.
+	 * @param bool     $sync True for a sync, false for the one-time copy to a new translation.
+	 */
+	public static function skip_sync( $keys, $sync, $from ): array {
+		$own = $sync && ! empty( Settings::get( 'featured_image' ) ) && '' !== (string) get_post_meta( (int) $from, '_shortsmith_video_id', true );
+		return $own ? array_diff( (array) $keys, [ '_thumbnail_id' ] ) : (array) $keys;
+	}
+
 	/** Changes whenever the card would look different. */
 	public static function fingerprint( string $title, string $keyword, string $domain, string $video_id ): string {
 		return sha1( implode( "\n", [ Title_Card::VERSION, $title, $keyword, $domain, $video_id ] ) );

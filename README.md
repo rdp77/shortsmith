@@ -54,6 +54,7 @@ Set the **heartbeat URL** to an external monitor (e.g. an UptimeRobot heartbeat)
 - Every article gets a 1200x630 WebP title card: its title, the site domain, and its focus keyword in very large type. All languages of one video share one color. Cards are drawn by PHP on your server, without AI or outside services.
 - The YouTube thumbnail is used instead when PHP cannot create the card, or when the title or keyword uses characters the font does not have (Arabic, Chinese, Japanese, Korean, Russian, Hindi, Thai). The reason is in the Log.
 - **Settings > Schedule and publishing > Replace old thumbnails** gives existing articles a card. Images you chose yourself are never changed, and the old files stay in the media library.
+- With title cards on, Polylang does not synchronize the featured image between translations of these articles. Set your own image on each language separately.
 
 ## Polylang
 
