@@ -306,7 +306,7 @@ class Ajax {
 			$ok      = $ok && null !== $slug;
 			$lines[] = "Articles in {$iso}: code '{$code}' => " . ( $slug ? "Polylang language '{$slug}'" : 'NOT FOUND (add the language in Polylang or change the settings)' );
 		}
-		$lines[] = 'Media translation: ' . ( Polylang_Bridge::media_translated() ? 'on (the thumbnail is downloaded per language)' : 'off (one shared thumbnail)' );
+		$lines[] = 'Media translation: ' . ( Polylang_Bridge::media_translated() ? 'on (each image gets the language of its article)' : 'off (images have no language)' );
 
 		$rows = (array) $wpdb->get_results( 'SELECT * FROM ' . Db::table( 'videos' ) . ' WHERE posts_json IS NOT NULL OR post_id_id > 0 ORDER BY id DESC LIMIT 20', ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
 		$shown = 0;

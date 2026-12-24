@@ -13,7 +13,7 @@ function get_option( $key, $default = false ) {
 	return $default;
 }
 
-use Shortsmith\{Youtube, Output_Parser, Quality_Gate, Schema, Pipeline, Duplicate_Detector, Scheduler, Notifier, Changelog, Supadata, Plain_Article, Polylang_Bridge, Languages, Prompt, Title, Title_Card};
+use Shortsmith\{Youtube, Output_Parser, Quality_Gate, Schema, Pipeline, Duplicate_Detector, Scheduler, Notifier, Changelog, Supadata, Plain_Article, Polylang_Bridge, Languages, Prompt, Title, Title_Card, Featured_Image};
 
 $pass = 0;
 $fail = 0;
@@ -417,6 +417,15 @@ t( 'card layout: long keyword uses two lines', count( $key ), 2 );
 $webp = Title_Card::render( 'Apa Itu Cloudflare Turnstile?', 'Turnstile', 'a.com', 'AAAAAAAAAAA' );
 $info = getimagesizefromstring( $webp );
 t( 'card: 1200x630 WebP', [ $info[0], $info[1], $info['mime'] ], [ 1200, 630, 'image/webp' ] );
+
+// ---- Featured_Image
+$fp = Featured_Image::fingerprint( 'Judul', 'kunci', 'a.com', 'AAAAAAAAAAA' );
+t( 'featured: same input, same card', Featured_Image::fingerprint( 'Judul', 'kunci', 'a.com', 'AAAAAAAAAAA' ), $fp );
+t( 'featured: new title, new card', Featured_Image::fingerprint( 'Judul baru', 'kunci', 'a.com', 'AAAAAAAAAAA' ) === $fp, false );
+t( 'featured: new keyword, new card', Featured_Image::fingerprint( 'Judul', 'lain', 'a.com', 'AAAAAAAAAAA' ) === $fp, false );
+t( 'featured: YouTube source', Featured_Image::is_youtube( 'https://i.ytimg.com/vi/AAAAAAAAAAA/maxresdefault.jpg' ), true );
+t( 'featured: other source', Featured_Image::is_youtube( 'https://example.com/i.ytimg.com/vi/a.jpg' ), false );
+t( 'featured: no source', Featured_Image::is_youtube( '' ), false );
 
 echo "\n{$pass} passed, {$fail} failed\n";
 exit( $fail > 0 ? 1 : 0 );
