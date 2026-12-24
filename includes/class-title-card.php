@@ -34,7 +34,10 @@ class Title_Card {
 	private const KEYWORD_MAX   = 370;
 
 	/** Characters that exist in both font files. Anything else would be drawn as an empty box. */
-	private const COVERED = '/^[\x{20}-\x{7E}\x{A0}-\x{113}\x{116}-\x{12B}\x{12D}-\x{131}\x{133}-\x{137}\x{139}-\x{13E}\x{140}-\x{148}\x{14A}-\x{14D}\x{14F}-\x{17E}\x{1A0}\x{1A1}\x{1AF}\x{1B0}\x{218}-\x{21B}\x{1E80}-\x{1E85}\x{1EA0}-\x{1EF9}\x{2010}\x{2013}\x{2014}\x{2018}-\x{201A}\x{201C}-\x{201E}\x{2020}-\x{2022}\x{2026}\x{20AC}\x{2122}\x{2212}]*$/u';
+	private const COVERED = '/^[\x{20}-\x{7E}\x{A0}-\x{113}\x{116}-\x{12B}\x{12D}-\x{131}\x{133}-\x{137}\x{139}-\x{13E}\x{140}-\x{148}\x{14A}-\x{14D}\x{14F}-\x{17E}\x{1A0}\x{1A1}\x{1AF}\x{1B0}\x{218}-\x{21B}\x{1E80}-\x{1E85}\x{1EA0}-\x{1EF9}\x{2010}\x{2013}\x{2014}\x{2018}-\x{201A}\x{201C}-\x{201E}\x{2020}-\x{2022}\x{2026}\x{2032}\x{2033}\x{20AC}\x{2122}\x{2212}\x{2260}\x{2264}\x{2265}]*$/u';
+
+	/** Characters missing from the fonts => how the card writes them. The last four are invisible. */
+	private const REPLACE = [ "\u{2011}" => '-', "\u{2192}" => '->', "\u{2190}" => '<-', "\u{200B}" => '', "\u{200C}" => '', "\u{200D}" => '', "\u{FEFF}" => '' ];
 
 	public static function supported(): bool {
 		return function_exists( 'imagewebp' ) && function_exists( 'imagettftext' ) && ! empty( gd_info()['WebP Support'] );
@@ -45,6 +48,10 @@ class Title_Card {
 		// A "<" that never closes is text ("<100KB"), but strip_tags() would drop everything after it.
 		$s = (string) preg_replace( '/<(?![^<>]*>)/', '&lt;', $s );
 		$s = html_entity_decode( strip_tags( $s ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+		$s = strtr( $s, self::REPLACE );
+		if ( class_exists( \Normalizer::class ) ) {
+			$s = \Normalizer::normalize( $s ) ?: $s; // "e" + a separate accent => "é", which the fonts have.
+		}
 		return trim( (string) preg_replace( '/\s+/u', ' ', $s ) );
 	}
 

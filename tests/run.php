@@ -1,6 +1,6 @@
 <?php
 /**
- * Simple tests for pure logic (no WordPress): php tests/run.php
+ * Simple tests without WordPress: php tests/run.php
  * Covers the RSS parser, duration, AI output, quality gate, FAQ schema, duplicate detection, schedule, and error grouping.
  */
 
@@ -11,11 +11,6 @@ require SHORTSMITH_DIR . 'includes/autoload.php';
 // Minimal stub so Settings::get() works in tests (no WordPress, every value = default).
 function get_option( $key, $default = false ) {
 	return $default;
-}
-
-// Minimal stub: post 1 is a Shortsmith article, other posts are not.
-function get_post_meta( $id, $key, $single = false ) {
-	return 1 === $id && '_shortsmith_video_id' === $key ? 'AAAAAAAAAAA' : '';
 }
 
 use Shortsmith\{Youtube, Output_Parser, Quality_Gate, Schema, Pipeline, Duplicate_Detector, Scheduler, Notifier, Changelog, Supadata, Plain_Article, Polylang_Bridge, Languages, Prompt, Title, Title_Card, Featured_Image};
@@ -434,9 +429,15 @@ t( 'featured: no source', Featured_Image::is_youtube( '' ), false );
 
 t( 'card: "<" before a number is kept', Title_Card::text( 'Kompres Gambar <100KB Tanpa Aplikasi' ), 'Kompres Gambar <100KB Tanpa Aplikasi' );
 t( 'card: "<" before a letter is kept', Title_Card::text( 'Jika a<b di <b>PHP</b>' ), 'Jika a<b di PHP' );
-t( 'featured: Polylang does not sync the image of an article', array_values( Featured_Image::skip_sync( [ 'a', '_thumbnail_id' ], true, 1 ) ), [ 'a' ] );
-t( 'featured: Polylang still copies the image to a new translation', Featured_Image::skip_sync( [ 'a', '_thumbnail_id' ], false, 1 ), [ 'a', '_thumbnail_id' ] );
-t( 'featured: other posts still sync their image', Featured_Image::skip_sync( [ 'a', '_thumbnail_id' ], true, 2 ), [ 'a', '_thumbnail_id' ] );
+foreach ( [ 'Wi‑Fi' => 'Wi-Fi', 'PHP 7 → 8' => 'PHP 7 -> 8', 'PHP ≥ 8.1' => 'PHP ≥ 8.1', "Satu\u{200B}Dua" => 'SatuDua' ] as $in => $out ) {
+	t( "card: special characters in {$out}", Title_Card::text( $in ), $out );
+	t( "card: covers {$out}", Title_Card::covers( Title_Card::text( $in ) ), true );
+}
+if ( class_exists( 'Normalizer' ) ) {
+	t( 'card: separate accents are joined', Title_Card::text( "Cafe\u{301}" ), 'Café' );
+}
+
+require __DIR__ . '/featured-image.php';
 
 echo "\n{$pass} passed, {$fail} failed\n";
 exit( $fail > 0 ? 1 : 0 );

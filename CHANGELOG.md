@@ -5,7 +5,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [0.18.0] - 2026-12-25
 
 ### Added
-- **Title cards as featured images.** Every article gets its own 1200x630 WebP image with its title and focus keyword, in the article's language, made on your server without AI or outside services. Refreshing an article redraws its card when the title or keyword changed.
+- **Title cards as featured images.** Every article gets its own 1200x630 WebP image with its title and focus keyword, in the article's language, made on your server without AI or outside services. Refreshing an article redraws its card when the title or keyword changed, or when it still has the YouTube thumbnail. If that fails, the current image stays.
 - **Replace old thumbnails** (Settings > Schedule and publishing) gives existing articles a title card. Images you chose yourself are not changed, and the old files stay in the media library.
 
 ### Changed

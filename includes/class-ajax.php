@@ -333,7 +333,7 @@ class Ajax {
 		self::result( $ok, $ok ? 'Polylang is ready' : 'Polylang has problems', $lines );
 	}
 
-	/** One batch of old YouTube thumbnails => title cards. The page repeats the request until "next" is 0. */
+	/** The next old YouTube thumbnail => title card. The page repeats the request until "next" is 0. */
 	public static function handle_replace_thumbnails(): void {
 		self::guard();
 		if ( ! Title_Card::supported() ) {
@@ -341,11 +341,7 @@ class Ajax {
 		}
 		@set_time_limit( 0 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
 
-		$r = Featured_Image::replace_old( absint( $_POST['after'] ?? 0 ) ); // phpcs:ignore WordPress.Security.NonceVerification
-		if ( $r['replaced'] > 0 ) {
-			Logger::info( 'thumbnails_replaced', "Old YouTube thumbnails replaced with title cards: {$r['replaced']}." );
-		}
-		wp_send_json_success( $r );
+		wp_send_json_success( Featured_Image::replace_old( absint( $_POST['after'] ?? 0 ) ) ); // phpcs:ignore WordPress.Security.NonceVerification
 	}
 
 	/** Repairs language and translation links for one video, or for every video with ID + EN articles. */
