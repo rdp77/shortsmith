@@ -13,7 +13,7 @@ function get_option( $key, $default = false ) {
 	return $default;
 }
 
-use Shortsmith\{Youtube, Output_Parser, Quality_Gate, Schema, Pipeline, Duplicate_Detector, Scheduler, Notifier, Changelog, Supadata, Plain_Article, Polylang_Bridge, Languages, Prompt, Title};
+use Shortsmith\{Youtube, Output_Parser, Quality_Gate, Schema, Pipeline, Duplicate_Detector, Scheduler, Notifier, Changelog, Supadata, Plain_Article, Polylang_Bridge, Languages, Prompt, Title, Title_Card};
 
 $pass = 0;
 $fail = 0;
@@ -365,6 +365,58 @@ foreach ( [
 t( 'title clean: applied to AI output', Output_Parser::parse( json_encode( [ 'id' => [ 'title' => 'Judul baru 🔥 #shorts' ] + $good ] ), [ 'id' ] )['id']['title'], 'Judul baru' );
 t( 'title clean: applied to plain articles', Plain_Article::build( 'Judul 🔥 #shorts', 'Halo dunia.' )['title'], 'Judul' );
 t( 'title clean: emoji-only video title falls back to the transcript', Plain_Article::build( '🔥', 'Halo dunia.' )['title'], 'Halo dunia.' );
+
+// ---- Title_Card
+$long = 'Cara Aman Upload File di Laravel Tanpa Membuka Celah Keamanan pada Server Produksi Milik Perusahaan Anda';
+t( 'card: entities decoded', Title_Card::text( "Tips &amp; <b>Trik</b>\n Laravel" ), 'Tips & Trik Laravel' );
+foreach ( [ 'Cara Aman: 5 Tips & “Trik”', 'Où développer en français ?', 'Hướng dẫn tải tệp', 'Yazılım İpuçları' ] as $s ) {
+	t( "card: covers {$s}", Title_Card::covers( $s ), true );
+}
+foreach ( [ 'よくある質問', 'Привет', 'الأسئلة', 'हिन्दी', 'คำถาม', 'Tips 🔥' ] as $s ) {
+	t( "card: does not cover {$s}", Title_Card::covers( $s ), false );
+}
+t( 'card: color is stable per video', Title_Card::color( 'AAAAAAAAAAA' ), Title_Card::color( 'AAAAAAAAAAA' ) );
+
+$lum = static function ( string $hex ): float {
+	$c = array_map( static fn( $h ) => ( $v = hexdec( $h ) / 255 ) <= 0.03928 ? $v / 12.92 : ( ( $v + 0.055 ) / 1.055 ) ** 2.4, str_split( $hex, 2 ) );
+	return 0.2126 * $c[0] + 0.7152 * $c[1] + 0.0722 * $c[2];
+};
+foreach ( Title_Card::COLORS as $hex ) {
+	t( "card: contrast on {$hex}", ( $lum( $hex ) + 0.05 ) / ( $lum( Title_Card::INK ) + 0.05 ) >= 4.5, true );
+}
+
+t( 'card: GD with FreeType and WebP is available for the tests', Title_Card::supported(), true );
+$overlap = static fn( $a, $b ) => $a[0] < $b[2] && $b[0] < $a[2] && $a[1] < $b[3] && $b[1] < $a[3];
+foreach ( [
+	'short'         => [ 'Apa Itu Cloudflare Turnstile?', 'Turnstile' ],
+	'long title'    => [ $long, 'upload file' ],
+	'long word'     => [ str_repeat( 'Keamanan', 12 ), str_repeat( 'keamanan', 6 ) ],
+	'long keyword'  => [ 'Cara Aman Upload File di Laravel', 'cara upload file aman di laravel' ],
+	'no keyword'    => [ $long, '' ],
+	'short, no key' => [ 'Laravel', '' ],
+] as $name => [ $title, $keyword ] ) {
+	$lines  = Title_Card::layout( $title, $keyword, 'domain-yang-cukup-panjang.example.com' );
+	$inside = true;
+	$clear  = true;
+	foreach ( $lines as $i => $a ) {
+		$bottom = 'keyword' === $a['role'] ? $a['box'][3] <= 660 : $a['box'][3] <= 600;
+		$inside = $inside && $a['box'][0] >= 40 && $a['box'][1] >= 30 && $a['box'][2] <= 1160 && $bottom;
+		foreach ( array_slice( $lines, $i + 1 ) as $b ) {
+			$clear = $clear && ( $a['role'] === $b['role'] || ! $overlap( $a['box'], $b['box'] ) );
+		}
+	}
+	$text = static fn( $role ) => implode( ' ', array_column( array_filter( $lines, static fn( $l ) => $role === $l['role'] ), 'text' ) );
+	t( "card layout, {$name}: inside the card", $inside, true );
+	t( "card layout, {$name}: nothing overlaps", $clear, true );
+	t( "card layout, {$name}: full title kept", $text( 'title' ), $title );
+	t( "card layout, {$name}: full keyword kept", $text( 'keyword' ), $keyword );
+}
+$key = array_filter( Title_Card::layout( 'Cara Aman Upload File di Laravel', 'cara upload file aman di laravel', 'a.com' ), static fn( $l ) => 'keyword' === $l['role'] );
+t( 'card layout: long keyword uses two lines', count( $key ), 2 );
+
+$webp = Title_Card::render( 'Apa Itu Cloudflare Turnstile?', 'Turnstile', 'a.com', 'AAAAAAAAAAA' );
+$info = getimagesizefromstring( $webp );
+t( 'card: 1200x630 WebP', [ $info[0], $info[1], $info['mime'] ], [ 1200, 630, 'image/webp' ] );
 
 echo "\n{$pass} passed, {$fail} failed\n";
 exit( $fail > 0 ? 1 : 0 );
