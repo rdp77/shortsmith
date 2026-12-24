@@ -72,6 +72,49 @@ class Featured_Image {
 		}
 	}
 
+	/**
+	 * Replace YouTube thumbnails on existing articles with cards, one batch in post ID order. Moving on by ID, also
+	 * after a failure, is what makes repeated calls end.
+	 *
+	 * @param int $after Last post ID of the previous batch, 0 to start.
+	 * @return array{replaced:int,failed:string[],next:int} next = the value for the following call, 0 when finished.
+	 */
+	public static function replace_old( int $after, int $limit = 5 ): array {
+		global $wpdb;
+		$ids = array_map(
+			'intval',
+			$wpdb->get_col(
+				$wpdb->prepare(
+					"SELECT DISTINCT p.ID FROM {$wpdb->posts} p
+					JOIN {$wpdb->postmeta} v ON v.post_id = p.ID AND v.meta_key = '_shortsmith_video_id'
+					JOIN {$wpdb->postmeta} t ON t.post_id = p.ID AND t.meta_key = '_thumbnail_id'
+					JOIN {$wpdb->postmeta} s ON s.post_id = t.meta_value AND s.meta_key = '_source_url'
+					WHERE p.ID > %d AND p.post_type = 'post' AND p.post_status NOT IN ('trash', 'auto-draft') AND s.meta_value LIKE %s
+					ORDER BY p.ID LIMIT %d",
+					$after,
+					$wpdb->esc_like( self::YOUTUBE ) . '%',
+					$limit
+				)
+			)
+		);
+
+		$replaced = 0;
+		$failed   = [];
+		foreach ( $ids as $id ) {
+			if ( ! self::is_youtube( (string) get_post_meta( (int) get_post_thumbnail_id( $id ), '_source_url', true ) ) ) {
+				continue;
+			}
+			try {
+				$meta = static fn( $key ) => (string) get_post_meta( $id, $key, true );
+				set_post_thumbnail( $id, self::card( $meta( '_shortsmith_video_id' ), (string) get_post_field( 'post_title', $id, 'raw' ), $meta( '_shortsmith_focus_keyword' ), $meta( '_shortsmith_lang' ) ) );
+				++$replaced;
+			} catch ( \Throwable $e ) {
+				$failed[] = "#{$id}: " . $e->getMessage();
+			}
+		}
+		return [ 'replaced' => $replaced, 'failed' => $failed, 'next' => count( $ids ) === $limit ? (int) end( $ids ) : 0 ];
+	}
+
 	private static function domain(): string {
 		return (string) preg_replace( '/^www\./', '', (string) wp_parse_url( home_url(), PHP_URL_HOST ) );
 	}

@@ -11,7 +11,7 @@ class Ajax {
 	const NONCE = 'shortsmith_ajax';
 
 	public static function boot(): void {
-		foreach ( [ 'test_ai', 'test_youtube', 'test_supadata', 'test_mail', 'run_start', 'run_sync', 'cancel_job', 'fetch_videos', 'progress', 'reveal_secret', 'fetch_transcript', 'test_polylang', 'repair_polylang', 'list_models' ] as $a ) {
+		foreach ( [ 'test_ai', 'test_youtube', 'test_supadata', 'test_mail', 'run_start', 'run_sync', 'cancel_job', 'fetch_videos', 'progress', 'reveal_secret', 'fetch_transcript', 'test_polylang', 'repair_polylang', 'replace_thumbnails', 'list_models' ] as $a ) {
 			add_action( 'wp_ajax_shortsmith_' . $a, [ self::class, 'handle_' . $a ] );
 		}
 	}
@@ -331,6 +331,21 @@ class Ajax {
 		}
 
 		self::result( $ok, $ok ? 'Polylang is ready' : 'Polylang has problems', $lines );
+	}
+
+	/** One batch of old YouTube thumbnails => title cards. The page repeats the request until "next" is 0. */
+	public static function handle_replace_thumbnails(): void {
+		self::guard();
+		if ( ! Title_Card::supported() ) {
+			self::result( false, 'This server cannot create title cards', [ 'PHP needs the GD extension with FreeType and WebP support.' ] );
+		}
+		@set_time_limit( 0 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+
+		$r = Featured_Image::replace_old( absint( $_POST['after'] ?? 0 ) ); // phpcs:ignore WordPress.Security.NonceVerification
+		if ( $r['replaced'] > 0 ) {
+			Logger::info( 'thumbnails_replaced', "Old YouTube thumbnails replaced with title cards: {$r['replaced']}." );
+		}
+		wp_send_json_success( $r );
 	}
 
 	/** Repairs language and translation links for one video, or for every video with ID + EN articles. */

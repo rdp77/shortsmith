@@ -2,6 +2,16 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.18.0] - 2026-12-25
+
+### Added
+- **Title cards as featured images.** Every article gets its own 1200x630 WebP image with its title and focus keyword, in the article's language, made on your server without AI or outside services. Refreshing an article redraws its card when the title or keyword changed.
+- **Replace old thumbnails** (Settings > Schedule and publishing) gives existing articles a title card. Images you chose yourself are not changed, and the old files stay in the media library.
+
+### Changed
+- Each language now has its own featured image. Before, all languages of a video could share one thumbnail.
+- The YouTube thumbnail is only used when a card cannot be created: PHP has no GD, FreeType, or WebP support, or the title or keyword uses characters the font does not have (for example Arabic, Chinese, Japanese, Korean, Russian, Hindi, or Thai). The reason is in the Log.
+
 ## [0.17.0] - 2026-12-23
 
 ### Added

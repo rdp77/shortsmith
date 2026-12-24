@@ -702,6 +702,11 @@ class Admin {
 					'Checks how the language codes match the Polylang languages and the state of the latest articles. "Fix" sets the language and translation links of every existing article again.',
 					'<div class="ss-test__row"><button type="button" class="button button-primary" data-ss-test="test_polylang">Check Polylang</button> <button type="button" class="button" data-ss-test="repair_polylang">Fix language of existing articles</button></div>'
 				);
+				self::test_box(
+					'Old featured images',
+					'Replaces YouTube thumbnails on existing articles with title cards. Uses no AI tokens. Images you chose yourself are not changed, and the old files stay in the media library.',
+					'<div class="ss-test__row"><button type="button" class="button" data-ss-test="replace_thumbnails">Replace old thumbnails</button></div>'
+				);
 			}
 			if ( 'youtube' === $sec ) {
 				self::test_box(

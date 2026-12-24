@@ -11,7 +11,7 @@
 			fd = new FormData();
 			Object.keys(o).forEach(function (k) { fd.append(k, o[k]); });
 		}
-		fd.append('nonce', cfg.nonce);
+		fd.set('nonce', cfg.nonce);
 		return fetch(cfg.ajax, { method: 'POST', credentials: 'same-origin', body: fd }).then(function (r) {
 			return r.json().catch(function () { throw new Error('The server response is not JSON (HTTP ' + r.status + '). This is probably a timeout or a PHP error.'); });
 		});
@@ -121,6 +121,30 @@
 		}
 	}
 
+	/** Replace old thumbnails batch by batch. Resolves with a normal test result. */
+	function replaceThumbnails(data, out) {
+		var done = 0, failed = [];
+		function result() {
+			var title = done === 1 ? '1 thumbnail replaced' : done + ' thumbnails replaced';
+			if (!done && !failed.length) { title = 'There are no old thumbnails to replace.'; }
+			return { success: true, data: { ok: done > 0 || !failed.length, title: title, lines: failed } };
+		}
+		function batch(after) {
+			data.set('after', after);
+			return post(data).then(function (res) {
+				if (!res || !res.success) { throw new Error((res && res.data && res.data.message) || 'Request refused.'); }
+				if (res.data.next === undefined) { return res; } // The server cannot create cards.
+				done += res.data.replaced;
+				failed = failed.concat(res.data.failed);
+				if (!res.data.next) { return result(); }
+				out.textContent = 'Replacing... ' + done + ' done';
+				return batch(res.data.next);
+			});
+		}
+		out.textContent = 'Replacing... 0 done';
+		return batch(0).catch(function (err) { throw new Error(err.message + ' (' + done + ' already replaced)'); });
+	}
+
 	document.addEventListener('click', function (e) {
 		var btn = e.target.closest('[data-ss-test]');
 		if (!btn || !form) { return; }
@@ -139,7 +163,7 @@
 		out.className = 'ss-result is-loading';
 		out.textContent = 'Testing... (a video test can take 30-90 seconds)';
 
-		post(data).then(function (res) { renderResult(out, res); })
+		(btn.dataset.ssTest === 'replace_thumbnails' ? replaceThumbnails(data, out) : post(data)).then(function (res) { renderResult(out, res); })
 			.catch(function (err) { out.className = 'ss-result is-fail'; out.textContent = err.message; })
 			.then(function () { btn.disabled = false; });
 	});
