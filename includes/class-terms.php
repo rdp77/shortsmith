@@ -117,9 +117,12 @@ class Terms {
 	 *
 	 * @param array<int,int>    $source Index => term ID in $from.
 	 * @param array<int,string> $names  Index => name in $to.
+	 * @param int               $asked  Categories the AI had to translate. With another number of names, nobody knows which
+	 *                                  name belongs to which category, so only existing links are used.
 	 * @return array<int,int> Index => term ID in $to.
 	 */
-	public static function translate( array $source, array $names, string $from, string $to ): array {
+	public static function translate( array $source, array $names, string $from, string $to, int $asked ): array {
+		$names    = count( $names ) === $asked ? $names : [];
 		$out      = [];
 		$existing = self::existing( 'category', $to );
 		foreach ( $source as $i => $source_id ) {
@@ -130,6 +133,7 @@ class Terms {
 				if ( ! $id ) {
 					continue;
 				}
+				$existing += [ $id => (string) $name ]; // A new term can also fit the next category.
 				if ( ! pll_get_term( $id, $from ) ) { // A match that already belongs to another category keeps its link.
 					pll_save_term_translations( [ $from => $source_id, $to => $id ] + pll_get_term_translations( $source_id ) + pll_get_term_translations( $id ) );
 				}

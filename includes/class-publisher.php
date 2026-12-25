@@ -86,6 +86,7 @@ class Publisher {
 
 		// With Polylang one article decides the categories, and the other languages get their translations.
 		$source_cats = $source_post ? array_slice( array_keys( Terms::of_post( $source_post, 'category' ) ), 0, Terms::MAX['category'] ) : null;
+		$asked       = count( $source_cats ?? [] );
 		$source_code = $codes[ array_search( $source_post, $existing, true ) ] ?? '';
 
 		foreach ( $articles as $key => $art ) {
@@ -93,11 +94,12 @@ class Publisher {
 
 			$names = $art['categories'] ?? []; // Missing in drafts written before v0.20.
 			if ( $pll && null !== $source_cats ) {
-				$cats = Terms::translate( $source_cats, $names, $source_code, $codes[ $key ] );
+				$cats = Terms::translate( $source_cats, $names, $source_code, $codes[ $key ], $asked );
 			} else {
 				$cats        = Terms::resolve( 'category', $names, $pll ? $codes[ $key ] : '' );
 				$source_cats = $cats;
 				$source_code = $codes[ $key ];
+				$asked       = count( $names );
 			}
 
 			[ $post_id, $warn ] = $this->insert_post( $vid, $art, $codes[ $key ], $key, $post_status, $when, $thumb, $pll, $cats );

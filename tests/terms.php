@@ -152,17 +152,24 @@ $ids = Terms::resolve( 'post_tag', [ 'C++', 'C#' ], 'en' );
 t( 'resolve: C++ and C# never borrow the term of another language', array_map( static fn( $id ) => Fake_Terms::$rows[ $id ]['lang'], $ids ), [ 'en', 'en' ] );
 
 reset_terms();
-t( 'translate: uses the linked translation', Terms::translate( [ 12 ], [ 'Anything' ], 'id', 'en' ), [ 13 ] );
-t( 'translate: fewer names than categories', Terms::translate( [ 12, 10 ], [], 'id', 'en' ), [ 13 ] );
-t( 'translate: a match is used', Terms::translate( [ 10 ], [ 'Security' ], 'id', 'en' ), [ 11 ] );
+t( 'translate: uses the linked translation', Terms::translate( [ 12 ], [ 'Anything' ], 'id', 'en', 1 ), [ 13 ] );
+t( 'translate: fewer names than categories', Terms::translate( [ 12, 10 ], [], 'id', 'en', 2 ), [ 13 ] );
+t( 'translate: a match is used', Terms::translate( [ 10 ], [ 'Security' ], 'id', 'en', 1 ), [ 11 ] );
 t( 'translate: and linked', pll_get_term( 10, 'en' ), 11 );
-t( 'translate: creates what is missing', Terms::translate( [ 10 ], [ 'Seguridad' ], 'id', 'es' ), [ 14 ] );
+t( 'translate: creates what is missing', Terms::translate( [ 10 ], [ 'Seguridad' ], 'id', 'es', 1 ), [ 14 ] );
 t( 'translate: keeps the other translations', pll_get_term_translations( 14 ), [ 'id' => 10, 'en' => 11, 'es' => 14 ] );
 
 reset_terms();
-t( 'translate: a match that belongs to another category is used', Terms::translate( [ 10 ], [ 'Laravel' ], 'id', 'en' ), [ 13 ] );
+t( 'translate: a match that belongs to another category is used', Terms::translate( [ 10 ], [ 'Laravel' ], 'id', 'en', 1 ), [ 13 ] );
 t( 'translate: but not linked again', pll_get_term( 13, 'id' ), 12 );
-t( 'translate: same category once', Terms::translate( [ 12, 10 ], [ '', 'Laravel' ], 'id', 'en' ), [ 13 ] );
+t( 'translate: same category once', Terms::translate( [ 12, 10 ], [ '', 'Laravel' ], 'id', 'en', 2 ), [ 13 ] );
+
+reset_terms();
+Fake_Terms::add( 20, 'category', 'Jaringan', 'id' );
+t( 'translate: a skipped name never links the wrong category', Terms::translate( [ 20, 10, 12 ], [ 'Security', 'Laravel' ], 'id', 'en', 3 ), [ 2 => 13 ] );
+t( 'translate: and leaves the categories unlinked', [ pll_get_term( 20, 'en' ), pll_get_term( 10, 'en' ) ], [ 0, 0 ] );
+t( 'translate: two categories with one translation share it', Terms::translate( [ 10, 20 ], [ 'Seguridad', 'seguridad' ], 'id', 'es', 2 ), [ 21 ] );
+t( 'translate: and only one term is created', count( Fake_Terms::$rows ), 6 );
 
 // ---- Polylang_Bridge::repair keeps categories. Defined late: these functions turn Polylang on.
 if ( ! function_exists( 'pll_set_post_language' ) ) {
