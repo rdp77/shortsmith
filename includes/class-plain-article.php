@@ -22,6 +22,7 @@ class Plain_Article {
 			'summary'          => '',
 			'content_html'     => implode( "\n", $paragraphs ),
 			'faq'              => [],
+			'categories'       => [],
 			'tags'             => [],
 		];
 	}

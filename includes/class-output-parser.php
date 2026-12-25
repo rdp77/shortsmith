@@ -45,14 +45,6 @@ class Output_Parser {
 				}
 			}
 
-			$tags = [];
-			foreach ( (array) ( $a['tags'] ?? [] ) as $tag ) {
-				$tag = self::str( $tag );
-				if ( '' !== $tag ) {
-					$tags[] = $tag;
-				}
-			}
-
 			$out[ $lang ] = [
 				'title'            => Title::clean( self::str( $a['title'] ?? '' ) ),
 				'focus_keyword'    => self::str( $a['focus_keyword'] ?? '' ),
@@ -61,7 +53,8 @@ class Output_Parser {
 				'summary'          => self::str( $a['summary'] ?? '' ),
 				'content_html'     => self::str( $a['content_html'] ?? '' ),
 				'faq'              => $faq,
-				'tags'             => array_slice( $tags, 0, 5 ),
+				'categories'       => self::names( $a['categories'] ?? [], Terms::MAX['category'] ),
+				'tags'             => self::names( $a['tags'] ?? [], Terms::MAX['post_tag'] ),
 			];
 
 			if ( '' === $out[ $lang ]['title'] || '' === $out[ $lang ]['content_html'] ) {
@@ -70,6 +63,11 @@ class Output_Parser {
 		}
 
 		return $out;
+	}
+
+	/** @return string[] The first $max usable names. */
+	private static function names( $list, int $max ): array {
+		return array_slice( array_values( array_filter( array_map( [ self::class, 'str' ], (array) $list ), 'strlen' ) ), 0, $max );
 	}
 
 	private static function str( $v ): string {

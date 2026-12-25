@@ -32,10 +32,11 @@ class Publisher {
 	 * Fill in missing languages for a video that already has articles. Status follows the source article
 	 * (published, scheduled, or draft), unless $force_draft.
 	 *
-	 * @param array<string,int> $existing language => existing post ID.
+	 * @param array<string,int> $existing    language => existing post ID.
+	 * @param int               $source_post The post the new articles were translated from. They get its categories.
 	 * @return array{posts:array<string,int>,new:array<string,int>,status:string,warnings:string[]}
 	 */
-	public function publish_missing( array $video, array $articles, array $existing, bool $force_draft ): array {
+	public function publish_missing( array $video, array $articles, array $existing, bool $force_draft, int $source_post ): array {
 		if ( ! $articles || ! $existing ) {
 			throw new \RuntimeException( 'There is no new article or no source article.' );
 		}
@@ -55,7 +56,7 @@ class Publisher {
 			}
 		}
 
-		$r = $this->create( $video, $articles, $existing, $post_status, $when );
+		$r = $this->create( $video, $articles, $existing, $post_status, $when, $source_post );
 		return [ 'posts' => $r['posts'], 'new' => $r['new'], 'status' => $post_status, 'warnings' => $r['warnings'] ];
 	}
 
@@ -64,7 +65,7 @@ class Publisher {
 	 * @param array<string,int>   $existing lang => existing post ID (to link).
 	 * @return array{posts:array<string,int>,new:array<string,int>,warnings:string[]}
 	 */
-	private function create( array $video, array $articles, array $existing, string $post_status, ?\DateTimeImmutable $when ): array {
+	private function create( array $video, array $articles, array $existing, string $post_status, ?\DateTimeImmutable $when, int $source_post = 0 ): array {
 		$s   = Settings::all();
 		$vid = (string) $video['video_id'];
 		$pll = Polylang_Bridge::active();
@@ -83,10 +84,25 @@ class Publisher {
 		$warnings = [];
 		$new      = [];
 
+		// With Polylang one article decides the categories, and the other languages get their translations.
+		$source_cats = $source_post ? array_slice( array_keys( Terms::of_post( $source_post, 'category' ) ), 0, Terms::MAX['category'] ) : null;
+		$asked       = count( $source_cats ?? [] );
+		$source_code = $codes[ array_search( $source_post, $existing, true ) ] ?? '';
+
 		foreach ( $articles as $key => $art ) {
 			$thumb = empty( $s['featured_image'] ) ? 0 : Featured_Image::create( $vid, (string) $art['title'], (string) ( $art['focus_keyword'] ?? '' ), $codes[ $key ] );
 
-			[ $post_id, $warn ] = $this->insert_post( $vid, $art, $codes[ $key ], $key, $post_status, $when, $thumb, $pll );
+			$names = $art['categories'] ?? []; // Missing in drafts written before v0.20.
+			if ( $pll && null !== $source_cats ) {
+				$cats = Terms::translate( $source_cats, $names, $source_code, $codes[ $key ], $asked );
+			} else {
+				$cats        = Terms::resolve( 'category', $names, $pll ? $codes[ $key ] : '' );
+				$source_cats = $cats;
+				$source_code = $codes[ $key ];
+				$asked       = count( $names );
+			}
+
+			[ $post_id, $warn ] = $this->insert_post( $vid, $art, $codes[ $key ], $key, $post_status, $when, $thumb, $pll, $cats );
 			$new[ $key ]        = $post_id;
 			$warnings           = array_merge( $warnings, $warn );
 		}
@@ -117,11 +133,20 @@ class Publisher {
 		return [ 'posts' => $all, 'new' => $new, 'warnings' => $warnings ];
 	}
 
-	/** @return array{0:int,1:string[]} [post id, warnings] */
-	private function insert_post( string $vid, array $art, string $lang_code, string $lang_key, string $status, ?\DateTimeImmutable $when, int $thumb, bool $pll ): array {
+	/**
+	 * @param int[] $cats Category IDs. Empty = the default category from the settings.
+	 * @return array{0:int,1:string[]} [post id, warnings]
+	 */
+	private function insert_post( string $vid, array $art, string $lang_code, string $lang_key, string $status, ?\DateTimeImmutable $when, int $thumb, bool $pll, array $cats ): array {
 		$s    = Settings::all();
-		$tags = array_merge( $art['tags'], array_filter( array_map( 'trim', explode( ',', (string) $s['default_tags'] ) ) ) );
+		$own  = array_filter( array_map( 'trim', explode( ',', (string) $s['default_tags'] ) ) );
+		$tags = array_values( Terms::resolve( 'post_tag', array_merge( $own, $art['tags'] ), $pll ? $lang_code : '', count( $own ) ) );
 		$warn = [];
+
+		if ( ! $cats ) {
+			$cats = array_filter( [ $pll ? Polylang_Bridge::category( (int) $s['category_id'], $lang_code ) : (int) $s['category_id'] ] );
+		}
+		$cats = array_values( $cats );
 
 		$args = [
 			'post_type'   => 'post',
@@ -132,10 +157,8 @@ class Publisher {
 
 		// Without Polylang: set category and tags directly. With Polylang: assigned after the language is set.
 		if ( ! $pll ) {
-			$args['tags_input'] = array_map( 'sanitize_text_field', $tags );
-			if ( (int) $s['category_id'] > 0 ) {
-				$args['post_category'] = [ (int) $s['category_id'] ];
-			}
+			$args['tags_input']    = $tags;
+			$args['post_category'] = $cats;
 		}
 		if ( 'future' === $status && $when ) {
 			$args += self::date_fields( $when );
@@ -153,13 +176,11 @@ class Publisher {
 			if ( '' !== $err ) {
 				$warn[] = $err;
 			}
-			$cat = Polylang_Bridge::category( (int) $s['category_id'], $lang_code );
-			if ( $cat > 0 ) {
-				wp_set_post_categories( $post_id, [ $cat ] );
+			if ( $cats ) {
+				wp_set_post_categories( $post_id, $cats );
 			}
-			$tag_ids = Polylang_Bridge::tag_ids( $tags, $lang_code );
-			if ( $tag_ids ) {
-				wp_set_object_terms( $post_id, $tag_ids, 'post_tag' );
+			if ( $tags ) {
+				wp_set_object_terms( $post_id, $tags, 'post_tag' );
 			}
 		}
 
@@ -197,7 +218,7 @@ class Publisher {
 				continue;
 			}
 			$code = (string) get_post_meta( $pid, '_shortsmith_lang', true ) ?: Languages::configured_code( (string) $key );
-			$res  = wp_update_post( wp_slash( [ 'ID' => $pid ] + $this->fields( $vid, $art, $code, (string) $key, $art['tags'] ) ), true );
+			$res  = wp_update_post( wp_slash( [ 'ID' => $pid ] + $this->fields( $vid, $art, $code, (string) $key, array_keys( Terms::of_post( $pid, 'post_tag' ) ) ) ), true );
 			if ( is_wp_error( $res ) ) {
 				throw new \RuntimeException( "Could not update post #{$pid}: " . $res->get_error_message() );
 			}
@@ -248,7 +269,7 @@ class Publisher {
 		];
 	}
 
-	/** Post fields shared by insert and refresh: title, excerpt, content, and meta (incl. Yoast / Rank Math SEO meta). */
+	/** Post fields shared by insert and refresh: title, excerpt, content, and meta (incl. Yoast / Rank Math SEO meta). $tags are tag IDs. */
 	private function fields( string $vid, array $art, string $lang_code, string $lang_key, array $tags ): array {
 		$meta_desc = sanitize_text_field( Plain_Article::excerpt( (string) $art['meta_description'], 160 ) );
 		$keyword   = sanitize_text_field( (string) ( $art['focus_keyword'] ?? '' ) );
@@ -283,6 +304,7 @@ class Publisher {
 	 * Internal links: up to 3 published Shortsmith posts in the same language, preferring shared tags,
 	 * then the latest ones.
 	 *
+	 * @param int[] $tags Tag IDs.
 	 * @return int[]
 	 */
 	private function related( string $vid, string $lang_code, array $tags ): array {
@@ -298,7 +320,7 @@ class Publisher {
 				[ 'key' => '_shortsmith_video_id', 'value' => $vid, 'compare' => '!=' ],
 			],
 		];
-		$ids = $tags ? get_posts( $base + [ 'tag_slug__in' => array_map( 'sanitize_title', $tags ) ] ) : [];
+		$ids = $tags ? get_posts( $base + [ 'tag__in' => $tags ] ) : [];
 		if ( count( $ids ) < 3 ) {
 			$ids = array_merge( $ids, get_posts( [ 'post__not_in' => $ids ] + $base ) );
 		}

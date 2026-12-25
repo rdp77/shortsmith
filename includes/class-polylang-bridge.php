@@ -108,30 +108,21 @@ class Polylang_Bridge {
 		return function_exists( 'pll_get_term' ) ? (int) pll_get_term( $cat_id, $slug ) : $cat_id;
 	}
 
-	/** @return int[] tag IDs for a given language (created if missing, slug gets a language suffix). */
-	public static function tag_ids( array $names, string $slug ): array {
-		$ids = [];
-		foreach ( $names as $name ) {
-			$name = sanitize_text_field( (string) $name );
-			if ( '' === $name ) {
-				continue;
-			}
-			$term_slug = sanitize_title( $name ) . '-' . $slug;
-			$existing  = get_term_by( 'slug', $term_slug, 'post_tag' );
-			if ( $existing ) {
-				$ids[] = (int) $existing->term_id;
-				continue;
-			}
-			$r = wp_insert_term( $name, 'post_tag', [ 'slug' => $term_slug ] );
-			if ( is_wp_error( $r ) ) {
-				continue;
-			}
-			if ( function_exists( 'pll_set_term_language' ) ) {
-				pll_set_term_language( (int) $r['term_id'], $slug );
-			}
-			$ids[] = (int) $r['term_id'];
+	/**
+	 * The post's own categories in its language. The default from the settings is only used when the post has
+	 * none, or just the WordPress default category.
+	 *
+	 * @param int[] $cats
+	 * @return int[]
+	 */
+	private static function repaired_categories( array $cats, string $slug, int $default ): array {
+		$cats    = array_map( static fn( $id ) => self::category( $id, $slug ) ?: $id, $cats );
+		$wp      = (int) get_option( 'default_category' );
+		$default = self::category( $default, $slug );
+		if ( $default > 0 && ! array_diff( $cats, [ $wp, self::category( $wp, $slug ) ] ) ) {
+			return [ $default ];
 		}
-		return $ids;
+		return array_values( array_unique( $cats ) );
 	}
 
 	public static function media_translated(): bool {
@@ -153,12 +144,13 @@ class Polylang_Bridge {
 		$link = [];
 
 		foreach ( $posts as $key => $pid ) {
+			$cats  = array_keys( Terms::of_post( (int) $pid, 'category' ) );
 			$err   = self::assign( (int) $pid, $map[ $key ] );
 			$out[] = "Post #{$pid} => language {$map[$key]}" . ( $err ? " FAILED: {$err}" : ' OK' );
 
-			$cat = self::category( (int) $s['category_id'], $map[ $key ] );
-			if ( $cat > 0 ) {
-				wp_set_post_categories( (int) $pid, [ $cat ] );
+			$cats = self::repaired_categories( $cats, $map[ $key ], (int) $s['category_id'] );
+			if ( $cats ) {
+				wp_set_post_categories( (int) $pid, $cats );
 			}
 			update_post_meta( (int) $pid, '_shortsmith_lang', $map[ $key ] );
 			$link[ $map[ $key ] ] = (int) $pid;

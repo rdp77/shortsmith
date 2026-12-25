@@ -134,10 +134,11 @@
 .ss-badges{display:flex;flex-wrap:wrap;gap:6px}
 
 /* Article language badges */
-.ss-langs{display:flex;flex-wrap:wrap;gap:6px}
+.ss-langs{display:flex;flex-wrap:wrap;gap:14px 6px}
 .ss-lang{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:3px 9px;border-radius:8px;border:1px solid transparent;font-size:12px;font-weight:700;text-decoration:none;line-height:1.5}
 .ss-lang small{font-weight:500;font-size:11px}
 .ss-article{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.ss-article__terms{flex-basis:100%;overflow-wrap:anywhere}
 .ss-lang--success{background:var(--ss-ok-soft);color:var(--ss-ok)}
 .ss-lang--info{background:var(--ss-info-soft);color:var(--ss-info)}
 .ss-lang--warn{background:var(--ss-warn-soft);color:var(--ss-warn)}

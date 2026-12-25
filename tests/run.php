@@ -438,6 +438,20 @@ if ( class_exists( 'Normalizer' ) ) {
 }
 
 require __DIR__ . '/featured-image.php';
+require __DIR__ . '/terms.php';
+
+// ---- Categories in the AI answer and the prompt
+$many = Output_Parser::parse( json_encode( [ 'id' => [ 'categories' => [ 'A', '', [ 'x' ], 'B', 'C', 'D' ] ] + $good ] ), [ 'id' ] );
+t( 'parser: max 3 categories', $many['id']['categories'] ?? null, [ 'A', 'B', 'C' ] );
+t( 'parser: categories are optional', Output_Parser::parse( json_encode( [ 'id' => $good ] ), [ 'id' ] )['id']['categories'] ?? null, [] );
+t( 'plain: no categories', Plain_Article::build( 'Judul', 'Halo.' )['categories'] ?? null, [] );
+t( 'prompt: schema requires categories', in_array( 'categories', Prompt::json_schema( [ 'id' ] )['properties']['id']['required'], true ), true );
+t( 'prompt: output example has categories', str_contains( Prompt::system( [ 'id' ] ), '"categories":[""]' ), true );
+$usr = Prompt::user( [ 'video_id' => 'A', 'title' => 'T' ], 'x', '', null, [ 'id' ], [ 'category' => [ 'Laravel' ], 'post_tag' => [ 'php', 'api' ] ] );
+t( 'prompt: existing terms listed', str_contains( $usr, '["Laravel"]' ) && str_contains( $usr, '["php","api"]' ), true );
+t( 'prompt: empty lists left out', str_contains( Prompt::user( [ 'video_id' => 'A', 'title' => 'T' ], 'x', '', null, [ 'id' ], [ 'category' => [], 'post_tag' => [] ] ), '<categories>' ), false );
+$usr = Prompt::user( [ 'video_id' => 'A', 'title' => 'T' ], '', '', [ 'lang' => 'id', 'title' => 'J', 'content_html' => '', 'faq' => [], 'categories' => [ 'Keamanan' ] ] );
+t( 'prompt: source categories listed', str_contains( $usr, '["Keamanan"]' ), true );
 
 echo "\n{$pass} passed, {$fail} failed\n";
 exit( $fail > 0 ? 1 : 0 );
