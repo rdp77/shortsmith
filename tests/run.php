@@ -438,6 +438,7 @@ if ( class_exists( 'Normalizer' ) ) {
 }
 
 require __DIR__ . '/featured-image.php';
+require __DIR__ . '/terms.php';
 
 echo "\n{$pass} passed, {$fail} failed\n";
 exit( $fail > 0 ? 1 : 0 );
