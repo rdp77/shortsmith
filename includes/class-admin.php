@@ -69,7 +69,7 @@ class Admin {
 	}
 
 	const AUTHOR_NAME = 'rdp77';
-	const AUTHOR_URL  = 'https://ravidwiputra.web.id';
+	const AUTHOR_URL  = 'https://ravidwiputra.com';
 
 	public static function boot(): void {
 		add_action( 'admin_menu', [ self::class, 'menu' ] );
@@ -79,7 +79,7 @@ class Admin {
 		add_filter( 'plugin_row_meta', [ self::class, 'row_meta' ], 10, 2 );
 		add_filter( 'plugin_action_links_' . plugin_basename( SHORTSMITH_FILE ), [ self::class, 'action_links' ] );
 
-		foreach ( [ 'save_settings', 'to_draft', 'save_transcript', 'mark_type' ] as $action ) {
+		foreach ( [ 'save_settings', 'to_draft', 'release', 'save_transcript', 'mark_type' ] as $action ) {
 			add_action( 'admin_post_shortsmith_' . $action, [ self::class, 'handle_' . $action ] );
 		}
 	}
@@ -203,6 +203,30 @@ class Admin {
 			Logger::info( 'pulled_to_draft', 'All articles of this video were moved to draft manually.', $vid );
 		}
 		self::back( 'shortsmith', 'Articles moved to draft.' );
+	}
+
+	/** Publish or schedule the draft articles of one video, for example after a wrong quality gate result. */
+	public static function handle_release(): void {
+		self::guard();
+		global $wpdb;
+		$vid      = sanitize_text_field( wp_unslash( $_POST['video_id'] ?? '' ) );
+		$schedule = ! empty( $_POST['schedule'] );
+		$row      = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', $vid ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
+		$drafts   = $row && in_array( $row['status'], Post_Sync::SYNCED, true ) ? Publisher::drafts( Languages::posts_map( $row ) ) : [];
+		if ( ! $drafts ) {
+			self::back( 'shortsmith', 'Nothing was changed: this video has no draft articles.' );
+		}
+		try {
+			$when = ( new Publisher() )->release( $drafts, $schedule );
+			Db::update( 'videos', [ 'error' => null ], [ 'id' => (int) $row['id'] ] );
+		} catch ( \Throwable $e ) {
+			Logger::error( 'release_failed', $e->getMessage(), $vid, Logger::exception_context( $e, [ 'post_ids' => $drafts ] ) );
+			self::back( 'shortsmith', 'Not every article was published or scheduled: ' . $e->getMessage() );
+		}
+		$langs = strtoupper( implode( ', ', array_keys( $drafts ) ) );
+		$msg   = $schedule ? "Articles scheduled for {$when->format( 'Y-m-d H:i' )} ({$langs})." : "Articles published ({$langs}).";
+		Logger::info( 'released', $msg . ' Done manually.', $vid, [ 'post_ids' => $drafts, 'cleared_notes' => $row['error'] ] );
+		self::back( 'shortsmith', $msg );
 	}
 
 	/** Move live and scheduled articles back to draft. Trashed posts are left alone. */
@@ -511,6 +535,14 @@ class Admin {
 			echo '<button type="button" class="button button-primary button-small" data-ss-process data-video="' . esc_attr( $vid ) . '" data-mode="ai">Create article (AI)</button>';
 			echo '<button type="button" class="button button-small" data-ss-process data-video="' . esc_attr( $vid ) . '" data-mode="plain">Create article without AI</button>';
 			echo '<button type="button" class="button button-small" data-ss-process data-video="' . esc_attr( $vid ) . '" data-mode="ai" data-dry="1">Dry-run</button>';
+		}
+		$drafts = in_array( $status, Post_Sync::SYNCED, true ) ? Publisher::drafts( $posts ) : [];
+		if ( $drafts ) {
+			$langs = strtoupper( implode( ', ', array_keys( $drafts ) ) );
+			self::form_open( 'release' );
+			echo '<input type="hidden" name="video_id" value="' . esc_attr( $vid ) . '"><button class="button button-small button-primary" data-confirm="' . esc_attr( "Publish the draft articles ({$langs}) on the site now?" ) . '">Publish now (' . esc_html( $langs ) . ')</button></form>';
+			self::form_open( 'release' );
+			echo '<input type="hidden" name="video_id" value="' . esc_attr( $vid ) . '"><input type="hidden" name="schedule" value="1"><button class="button button-small" title="Uses the next free slot from Settings > Schedule and publishing.">Schedule (' . esc_html( $langs ) . ')</button></form>';
 		}
 		$skipped = 'skipped' === $status;
 		$confirm = $posts && ! $skipped ? ' data-confirm="The articles of this video will be moved to draft and will no longer show on the site. Continue?"' : '';

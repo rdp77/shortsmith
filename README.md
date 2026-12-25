@@ -76,7 +76,7 @@ AI mode (prompt 3.1) produces, per language:
 
 Emoji and hashtags are removed from every article title, in AI and no-AI mode.
 
-The quality gate checks length (languages without spaces such as zh, ja, th are converted to words), the heading hierarchy, focus keyword placement in the title and opening, that the title is not a near copy of the video title, FAQ count, meta description, and the article language (stopwords for id/en, script for ar/zh/ja/ko/th/ru/hi, an English check for other Latin-script languages). If anything fails, the AI revises its own draft once before the article is either published or saved as a draft.
+The quality gate checks length (languages without spaces such as zh, ja, th are converted to words), the heading hierarchy, focus keyword placement in the title and opening, that the title is not a near copy of the video title, FAQ count, meta description, and the article language (stopwords for id/en, script for ar/zh/ja/ko/th/ru/hi, an English check for other Latin-script languages). If anything fails, the AI revises its own draft once before the article is either published or saved as a draft. When the gate is wrong, **Publish now** or **Schedule** (next free slot) in the video list releases the draft.
 
 Each language is a separate AI call: the first language (the transcript's language, if it is a target) is written from the transcript, the others are adaptations of it. A long article in many languages can no longer be cut off, and a failed extra language does not stop the video: it is published with the languages that succeeded, and the rest can be completed with **Create missing languages**.
 

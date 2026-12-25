@@ -138,9 +138,7 @@ class Publisher {
 			}
 		}
 		if ( 'future' === $status && $when ) {
-			$args['post_date']     = $when->format( 'Y-m-d H:i:s' );
-			$args['post_date_gmt'] = $when->setTimezone( new \DateTimeZone( 'UTC' ) )->format( 'Y-m-d H:i:s' );
-			$args['edit_date']     = true;
+			$args += self::date_fields( $when );
 		}
 
 		$post_id = wp_insert_post( wp_slash( $args ), true );
@@ -209,6 +207,45 @@ class Publisher {
 			$updated[ $key ] = $pid;
 		}
 		return $updated;
+	}
+
+	/** @return array<string,int> The articles that still wait as a draft (lang => post ID). */
+	public static function drafts( array $posts ): array {
+		return array_filter( $posts, static fn( $pid ) => in_array( get_post_status( (int) $pid ), [ 'draft', 'pending' ], true ) );
+	}
+
+	/**
+	 * Publish drafts by hand, now or at the next free slot. Post_Sync updates the video status.
+	 *
+	 * @param array<string,int> $drafts lang => post ID.
+	 * @return \DateTimeImmutable Publish time.
+	 * @throws \RuntimeException When there is no free slot or a post cannot be saved.
+	 */
+	public function release( array $drafts, bool $schedule ): \DateTimeImmutable {
+		[ $status, $when ] = $schedule ? $this->slot( true ) : [ 'publish', new \DateTimeImmutable( 'now', wp_timezone() ) ];
+		if ( ! $when ) {
+			throw new \RuntimeException( 'There is no free publish slot in the next 60 days. Raise the number of articles per day in Settings.' );
+		}
+		foreach ( $drafts as $pid ) {
+			$args = [ 'ID' => (int) $pid, 'post_status' => $status ];
+			// A draft that was scheduled before keeps its future date, and WordPress would schedule it again. A past date stays, so URLs with a date do not change.
+			if ( $schedule || strtotime( get_post_field( 'post_date_gmt', $pid ) . ' UTC' ) > time() ) {
+				$args += self::date_fields( $when );
+			}
+			$res = wp_update_post( $args, true );
+			if ( is_wp_error( $res ) ) {
+				throw new \RuntimeException( "Could not update post #{$pid}: " . $res->get_error_message() );
+			}
+		}
+		return $when;
+	}
+
+	private static function date_fields( \DateTimeImmutable $when ): array {
+		return [
+			'post_date'     => $when->format( 'Y-m-d H:i:s' ),
+			'post_date_gmt' => $when->setTimezone( new \DateTimeZone( 'UTC' ) )->format( 'Y-m-d H:i:s' ),
+			'edit_date'     => true,
+		];
 	}
 
 	/** Post fields shared by insert and refresh: title, excerpt, content, and meta (incl. Yoast / Rank Math SEO meta). */
@@ -300,9 +337,10 @@ class Publisher {
 	/**
 	 * Decide the publish status and time. Max N videos per day; the overflow is scheduled for following days.
 	 *
+	 * @param bool $later Never "publish now": without a delay, the first slot is tomorrow.
 	 * @return array{0:string,1:?\DateTimeImmutable} [post_status, time]
 	 */
-	public function slot(): array {
+	public function slot( bool $later = false ): array {
 		global $wpdb;
 		$s        = Settings::all();
 		$table    = Db::table( 'videos' );
@@ -319,7 +357,10 @@ class Publisher {
 			$counts[ $r['d'] ] = (int) $r['c'];
 		}
 
-		for ( $i = 0; $i < 60; $i++ ) {
+		for ( $i = 0; $i < 60; $i++, $day = $day->modify( '+1 day' ) ) {
+			if ( 0 === $i && 0 === $delay && $later ) {
+				continue;
+			}
 			$count = $counts[ $day->format( 'Y-m-d' ) ] ?? 0;
 
 			if ( $count < $per_day ) {
@@ -328,7 +369,6 @@ class Publisher {
 				}
 				return [ 'future', $day->setTime( 9, 0, 0 )->modify( '+' . ( $count * self::slot_minutes( $per_day ) ) . ' minutes' ) ];
 			}
-			$day = $day->modify( '+1 day' );
 		}
 		return [ 'draft', null ];
 	}

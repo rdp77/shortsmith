@@ -2,6 +2,14 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.19.0] - 2026-12-25
+
+### Added
+- **Publish now** and **Schedule** buttons for videos with draft articles, for example when the quality gate was wrong. Schedule uses the next free slot from your schedule settings, and tomorrow at the earliest when there is no publish delay.
+
+### Changed
+- The author link now goes to [ravidwiputra.com](https://ravidwiputra.com).
+
 ## [0.18.0] - 2026-12-25
 
 ### Added
@@ -279,7 +287,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - **YouTube test** (RSS feed, API key, duration, Shorts marker) and **email test** (SMTP). Every test uses the values currently in the form, so there is no need to save first.
 - **Job**: "Process now" and "Dry-run now" buttons (process today without waiting for the weekly schedule) with status, a progress bar, and a live log. If WP-Cron does not pick up the job within 20 seconds, a "Run directly on this page" button appears.
 - **Changelog** page in the admin, a "View changelog" button, and Changelog and Settings links in the plugin list.
-- Author credit: **rdp77** ([ravidwiputra.web.id](https://ravidwiputra.web.id)) in the plugin header, admin footer, plugin list, and README.
+- Author credit: **rdp77** ([ravidwiputra.com](https://ravidwiputra.com)) in the plugin header, admin footer, plugin list, and README.
 - Automated tests for the changelog renderer (46 assertions in total).
 
 ### Changed
