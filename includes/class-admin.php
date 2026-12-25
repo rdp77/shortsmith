@@ -605,6 +605,7 @@ class Admin {
 			'Focus keyword'    => (string) ( $a['focus_keyword'] ?? '' ),
 			'Slug'             => (string) ( $a['slug'] ?? '' ),
 			'Meta description' => '' !== $meta ? $meta . ' (' . mb_strlen( $meta ) . ' characters)' : '',
+			'Categories'       => implode( ', ', (array) ( $a['categories'] ?? [] ) ),
 			'Tags'             => implode( ', ', (array) ( $a['tags'] ?? [] ) ),
 			'Summary'          => (string) ( $a['summary'] ?? '' ),
 		];

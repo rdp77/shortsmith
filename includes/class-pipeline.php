@@ -684,7 +684,7 @@ class Pipeline {
 
 	/** Article => source shape used by the prompt in translation mode. */
 	private static function as_source( string $lang, array $a ): array {
-		return [ 'lang' => $lang, 'title' => $a['title'], 'content_html' => $a['content_html'], 'faq' => $a['faq'] ];
+		return [ 'lang' => $lang, 'title' => $a['title'], 'content_html' => $a['content_html'], 'faq' => $a['faq'], 'categories' => $a['categories'] ?? [] ];
 	}
 
 	/**
@@ -1027,7 +1027,7 @@ class Pipeline {
 		if ( is_array( $payload ) ) {
 			foreach ( array_keys( $posts ) as $lang ) {
 				if ( ! empty( $payload[ $lang ]['content_html'] ) ) {
-					return self::as_source( (string) $lang, [ 'title' => (string) $payload[ $lang ]['title'], 'content_html' => (string) $payload[ $lang ]['content_html'], 'faq' => (array) ( $payload[ $lang ]['faq'] ?? [] ) ] );
+					return self::as_source( (string) $lang, [ 'title' => (string) $payload[ $lang ]['title'], 'content_html' => (string) $payload[ $lang ]['content_html'], 'faq' => (array) ( $payload[ $lang ]['faq'] ?? [] ), 'categories' => array_values( Terms::of_post( (int) $posts[ $lang ], 'category' ) ) ] );
 				}
 			}
 		}
@@ -1043,7 +1043,7 @@ class Pipeline {
 			$html = preg_replace( '#<section class="shortsmith-(faq|related)">.*?</section>#s', '', $html ) ?? $html;
 			$html = preg_replace( '#<p class="shortsmith-ai-note">.*?</p>#s', '', $html ) ?? $html;
 			$faq  = json_decode( (string) get_post_meta( (int) $pid, '_shortsmith_faq', true ), true );
-			return self::as_source( (string) $lang, [ 'title' => (string) $post->post_title, 'content_html' => trim( $html ), 'faq' => is_array( $faq ) ? $faq : [] ] );
+			return self::as_source( (string) $lang, [ 'title' => (string) $post->post_title, 'content_html' => trim( $html ), 'faq' => is_array( $faq ) ? $faq : [], 'categories' => array_values( Terms::of_post( (int) $pid, 'category' ) ) ] );
 		}
 		return null;
 	}

@@ -59,7 +59,7 @@ class Provider_Openai implements Provider {
 			'temperature' => 0.5,
 			'messages'    => [
 				[ 'role' => 'system', 'content' => Prompt::system( $langs, null !== $source ) ],
-				[ 'role' => 'user', 'content' => Prompt::user( $video, $transcript, $feedback, $source, $langs ) ],
+				[ 'role' => 'user', 'content' => Prompt::user( $video, $transcript, $feedback, $source, $langs, Terms::for_prompt( (string) reset( $langs ) ) ) ],
 			],
 		];
 

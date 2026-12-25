@@ -5,6 +5,7 @@ namespace Shortsmith;
 class Terms {
 	const MAX     = [ 'category' => 3, 'post_tag' => 5 ];
 	const MAX_NEW = [ 'category' => 1, 'post_tag' => 2 ];
+	const PROMPT  = [ 'category' => 100, 'post_tag' => 200 ]; // Names sent to the AI. Matching always checks all of them.
 
 	/**
 	 * Key of the term that is the same name apart from spelling, or null. Pure function.
@@ -65,6 +66,43 @@ class Terms {
 		return $out;
 	}
 
+	/**
+	 * All terms of a taxonomy, most used first.
+	 *
+	 * @param string $slug Polylang language, or '' for every language.
+	 * @return array<int,string> Term ID => name.
+	 */
+	public static function existing( string $taxonomy, string $slug ): array {
+		$terms = get_terms( [ 'taxonomy' => $taxonomy, 'hide_empty' => false, 'orderby' => 'count', 'order' => 'DESC', 'fields' => 'id=>name', 'lang' => $slug ] );
+		return is_array( $terms ) ? $terms : [];
+	}
+
+	/** @return array{category:string[],post_tag:string[]} Names the AI can choose from when it writes in $lang. */
+	public static function for_prompt( string $lang ): array {
+		$code = Languages::configured_code( $lang );
+		try {
+			$slug = Polylang_Bridge::active() ? Polylang_Bridge::map( [ $lang => [ $code, $lang ] ] )[ $lang ] : '';
+		} catch ( \RuntimeException $e ) {
+			return [ 'category' => [], 'post_tag' => [] ]; // Publishing reports the missing language.
+		}
+		$out = [];
+		foreach ( self::PROMPT as $taxonomy => $max ) {
+			$out[ $taxonomy ] = array_map( [ self::class, 'plain' ], array_values( array_slice( self::existing( $taxonomy, $slug ), 0, $max, true ) ) );
+		}
+		return $out;
+	}
+
+	/** @return array<int,string> Term ID => name. */
+	public static function of_post( int $post_id, string $taxonomy ): array {
+		$terms = get_the_terms( $post_id, $taxonomy );
+		return is_array( $terms ) ? array_map( [ self::class, 'plain' ], array_column( $terms, 'name', 'term_id' ) ) : [];
+	}
+
+	/** WordPress stores names with HTML entities ("R&amp;D"). */
+	private static function plain( string $name ): string {
+		return html_entity_decode( $name, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+	}
+
 	/** Same words, however they are spaced, wins over the same words in another order. */
 	private static function match( string $name, array $existing ) {
 		$words = self::words( $name );
@@ -93,7 +131,7 @@ class Terms {
 	 * @return string[]
 	 */
 	private static function words( string $name ): array {
-		$s = mb_strtolower( remove_accents( html_entity_decode( $name, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) ) );
+		$s = mb_strtolower( remove_accents( self::plain( $name ) ) );
 		$s = preg_replace( '/(?<!\d)\.|\.(?!\d)/', '', $s ) ?? $s;
 		preg_match_all( '/[\p{L}\p{M}\p{N}+][\p{L}\p{M}\p{N}+#.]*/u', $s, $m );
 		return $m[0];
