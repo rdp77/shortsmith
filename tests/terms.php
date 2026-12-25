@@ -72,3 +72,92 @@ t( 'terms: names for the AI are plain text', $list['category'], [ 'R&D' ] );
 t( 'terms: at most 200 tags for the AI, most used first', [ count( $list['post_tag'] ), $list['post_tag'][0] ], [ 200, 'php' ] );
 t( 'terms: categories of a post', Terms::of_post( 7, 'category' ), [ 1 => 'R&D' ] );
 t( 'terms: post without tags', Terms::of_post( 7, 'post_tag' ), [] );
+
+// ---- Terms::resolve and Terms::translate
+function wp_insert_term( $name, $taxonomy, $args = [] ) {
+	if ( '' !== Fake_Terms::$error ) {
+		return new class( Fake_Terms::$error ) extends WP_Error {
+			public function __construct( private string $code ) {}
+			public function get_error_message(): string {
+				return $this->code;
+			}
+			public function get_error_data( $code = '' ) {
+				return $code === $this->code ? 12 : null;
+			}
+		};
+	}
+	$id = max( array_keys( Fake_Terms::$rows ) ) + 1;
+	Fake_Terms::add( $id, $taxonomy, $name );
+	Fake_Terms::$rows[ $id ]['slug'] = $args['slug'] ?? sanitize_title( $name );
+	return [ 'term_id' => $id ];
+}
+function pll_set_term_language( $id, $lang ) {
+	Fake_Terms::$rows[ $id ]['lang'] = $lang;
+}
+function pll_get_term_translations( $id ) {
+	$group = array_filter( Fake_Terms::$rows, static fn( $r ) => $r['group'] === Fake_Terms::$rows[ $id ]['group'] );
+	return array_flip( array_map( static fn( $r ) => $r['lang'], $group ) );
+}
+function pll_get_term( $id, $lang ) {
+	return pll_get_term_translations( $id )[ $lang ] ?? 0;
+}
+function pll_save_term_translations( $ids ) {
+	foreach ( $ids as $id ) {
+		Fake_Terms::$rows[ $id ]['group'] = min( $ids );
+	}
+}
+function reset_terms(): void {
+	Fake_Terms::$rows  = [];
+	Fake_Terms::$error = '';
+	Fake_WP::$logs     = [];
+	Fake_Terms::add( 10, 'category', 'Keamanan', 'id' );
+	Fake_Terms::add( 11, 'category', 'Security', 'en' );
+	Fake_Terms::add( 12, 'category', 'Laravel', 'id', 12 );
+	Fake_Terms::add( 13, 'category', 'Laravel', 'en', 12 );
+}
+
+reset_terms();
+t( 'resolve: reuses the term of the language', Terms::resolve( 'category', [ 'laravel' ], 'en' ), [ 13 ] );
+t( 'resolve: creates nothing when it matches', count( Fake_Terms::$rows ), 4 );
+t( 'resolve: creates in the language', Terms::resolve( 'post_tag', [ 'Middleware' ], 'id' ), [ 14 ] );
+t( 'resolve: new term has language and slug', [ Fake_Terms::$rows[14]['lang'], Fake_Terms::$rows[14]['slug'] ], [ 'id', 'middleware-id' ] );
+t( 'resolve: C++ and C# are two terms', Terms::resolve( 'post_tag', [ 'C++', 'C#' ], '' ), [ 15, 16 ] );
+
+reset_terms();
+Fake_Terms::$error = 'db_error';
+t( 'resolve: a failed insert is skipped', Terms::resolve( 'category', [ 'Baru', 'Laravel' ], 'id' ), [ 1 => 12 ] );
+t( 'resolve: a failed insert is logged', count( Fake_WP::$logs ), 1 );
+Fake_Terms::$error = 'term_exists';
+t( 'resolve: an existing term from the error is used', Terms::resolve( 'category', [ 'Baru' ], 'id' ), [ 12 ] );
+
+reset_terms();
+t( 'translate: uses the linked translation', Terms::translate( [ 12 ], [ 'Anything' ], 'id', 'en' ), [ 13 ] );
+t( 'translate: fewer names than categories', Terms::translate( [ 12, 10 ], [], 'id', 'en' ), [ 13 ] );
+t( 'translate: a match is used', Terms::translate( [ 10 ], [ 'Security' ], 'id', 'en' ), [ 11 ] );
+t( 'translate: and linked', pll_get_term( 10, 'en' ), 11 );
+t( 'translate: creates what is missing', Terms::translate( [ 10 ], [ 'Seguridad' ], 'id', 'es' ), [ 14 ] );
+t( 'translate: keeps the other translations', pll_get_term_translations( 14 ), [ 'id' => 10, 'en' => 11, 'es' => 14 ] );
+
+reset_terms();
+t( 'translate: a match that belongs to another category is used', Terms::translate( [ 10 ], [ 'Laravel' ], 'id', 'en' ), [ 13 ] );
+t( 'translate: but not linked again', pll_get_term( 13, 'id' ), 12 );
+t( 'translate: same category once', Terms::translate( [ 12, 10 ], [ '', 'Laravel' ], 'id', 'en' ), [ 13 ] );
+
+// ---- Polylang_Bridge::repair keeps categories. Defined late: these functions turn Polylang on.
+if ( ! function_exists( 'pll_set_post_language' ) ) {
+	function pll_set_post_language( $id, $lang ) {}
+	function pll_save_post_translations( $ids ) {}
+	function pll_get_post_translations( $id ) {
+		return [ 'en' => $id ];
+	}
+	function pll_languages_list( $args ) {
+		return [ 'id', 'en' ];
+	}
+	function wp_set_post_categories( $id, $cats ) {
+		Fake_Terms::$posts[ $id ]['category'] = $cats;
+	}
+}
+reset_terms();
+Fake_Terms::$posts = [ 5 => [ 'category' => [ 11, 12 ] ] ];
+\Shortsmith\Polylang_Bridge::repair( [ 'en' => 5 ] );
+t( 'repair: keeps categories, in the post language', Fake_Terms::$posts[5]['category'], [ 11, 13 ] );

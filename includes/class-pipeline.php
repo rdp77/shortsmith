@@ -861,7 +861,7 @@ class Pipeline {
 			$soft = $this->problems( $articles, $min, (string) $row['title'] );
 
 			$step = 'publish';
-			$res  = $this->publisher->publish_missing( $row, $articles, $posts, (bool) $soft );
+			$res  = $this->publisher->publish_missing( $row, $articles, $posts, (bool) $soft, (int) $posts[ $source['lang'] ] );
 			foreach ( $res['new'] as $pid ) {
 				Publisher::stamp_model( (int) $pid, $model );
 			}

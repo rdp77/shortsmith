@@ -92,6 +92,72 @@ class Terms {
 		return $out;
 	}
 
+	/**
+	 * Term IDs for the names of one article. Missing terms are created within the limits of pick().
+	 *
+	 * @param string[] $wanted
+	 * @param string   $slug Polylang language, or ''.
+	 * @param int      $free See pick().
+	 * @return array<int,int> Index in $wanted => term ID.
+	 */
+	public static function resolve( string $taxonomy, array $wanted, string $slug, int $free = 0 ): array {
+		$out = [];
+		foreach ( self::pick( $wanted, self::existing( $taxonomy, $slug ), $taxonomy, $free ) as $i => $term ) {
+			$id = is_int( $term ) ? $term : self::create( $term, $taxonomy, $slug );
+			if ( $id > 0 && ! in_array( $id, $out, true ) ) {
+				$out[ $i ] = $id;
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * Categories of an article in another language. Linked translations come first. The rest is found or created
+	 * from the AI's translated name and linked, so both languages keep the same categories.
+	 *
+	 * @param array<int,int>    $source Index => term ID in $from.
+	 * @param array<int,string> $names  Index => name in $to.
+	 * @return array<int,int> Index => term ID in $to.
+	 */
+	public static function translate( array $source, array $names, string $from, string $to ): array {
+		$out      = [];
+		$existing = self::existing( 'category', $to );
+		foreach ( $source as $i => $source_id ) {
+			$id = (int) pll_get_term( $source_id, $to );
+			if ( ! $id ) {
+				$name = self::pick( [ (string) ( $names[ $i ] ?? '' ) ], $existing, 'category' )[0] ?? 0;
+				$id   = is_int( $name ) ? $name : self::create( $name, 'category', $to );
+				if ( ! $id ) {
+					continue;
+				}
+				if ( ! pll_get_term( $id, $from ) ) { // A match that already belongs to another category keeps its link.
+					pll_save_term_translations( [ $from => $source_id, $to => $id ] + pll_get_term_translations( $source_id ) + pll_get_term_translations( $id ) );
+				}
+			}
+			if ( ! in_array( $id, $out, true ) ) {
+				$out[ $i ] = $id;
+			}
+		}
+		return $out;
+	}
+
+	/** @return int New term ID, or 0 when it could not be created. The article is published without it. */
+	private static function create( string $name, string $taxonomy, string $slug ): int {
+		$name = sanitize_text_field( $name );
+		$r    = wp_insert_term( wp_slash( $name ), $taxonomy, '' !== $slug ? [ 'slug' => sanitize_title( $name ) . '-' . $slug ] : [] );
+		if ( is_wp_error( $r ) ) {
+			$id = (int) $r->get_error_data( 'term_exists' );
+			if ( ! $id ) {
+				Logger::warning( 'term_failed', "Could not create the {$taxonomy} \"{$name}\": " . $r->get_error_message() );
+			}
+			return $id;
+		}
+		if ( '' !== $slug ) {
+			pll_set_term_language( (int) $r['term_id'], $slug );
+		}
+		return (int) $r['term_id'];
+	}
+
 	/** @return array<int,string> Term ID => name. */
 	public static function of_post( int $post_id, string $taxonomy ): array {
 		$terms = get_the_terms( $post_id, $taxonomy );
