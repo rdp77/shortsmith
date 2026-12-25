@@ -42,7 +42,7 @@ class Admin {
 		return self::badge( $label, $tone );
 	}
 
-	/** One article language: status badge plus edit and view links, or a "missing" marker. */
+	/** One article language: status badge, edit and view links, categories, and tags, or a "missing" marker. */
 	public static function lang_badge( string $code, int $post_id ): string {
 		$label = strtoupper( $code );
 		$lang  = Languages::name( $code );
@@ -60,7 +60,11 @@ class Admin {
 			$live  = in_array( $st, [ 'publish', 'private' ], true );
 			$html .= self::article_link( (string) ( $live ? get_permalink( $post_id ) : get_preview_post_link( $post_id ) ), $live ? 'View' : 'Preview', $lang );
 		}
-		return '<div class="ss-article">' . $html . '</div>';
+		return '<div class="ss-article">' . $html . self::term_line( 'Categories', $post_id, 'category' ) . self::term_line( 'Tags', $post_id, 'post_tag' ) . '</div>';
+	}
+
+	private static function term_line( string $label, int $post_id, string $taxonomy ): string {
+		return '<div class="ss-sub ss-article__terms"><strong>' . esc_html( $label ) . ':</strong> ' . esc_html( implode( ', ', Terms::of_post( $post_id, $taxonomy ) ) ?: '-' ) . '</div>';
 	}
 
 	/** Opens in a new tab, so the video list stays where it is. */
@@ -420,13 +424,13 @@ class Admin {
 		$paged = min( $paged, max( 1, (int) ceil( $total / $per ) ) ); // The last page can disappear after a video moves to another tab.
 		$rows  = (array) $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$t}{$where} ORDER BY id DESC LIMIT %d OFFSET %d", array_merge( $vals, [ $per, ( $paged - 1 ) * $per ] ) ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
 
-		// Load every article post on this page in one query, not one query per language badge (N+1).
+		// Load every article post and its terms on this page at once, not with queries per language badge (N+1).
 		$post_ids = [];
 		foreach ( $rows as $r ) {
 			$post_ids = array_merge( $post_ids, array_values( Languages::posts_map( $r ) ) );
 		}
 		if ( $post_ids && function_exists( '_prime_post_caches' ) ) {
-			_prime_post_caches( array_unique( $post_ids ), false, false );
+			_prime_post_caches( array_unique( $post_ids ), true, false );
 		}
 		$targets = Languages::targets();
 

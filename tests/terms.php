@@ -86,10 +86,26 @@ function wp_insert_term( $name, $taxonomy, $args = [] ) {
 			}
 		};
 	}
+	// Like WordPress: a taken slug is refused when any term, in any language, has the same name.
+	$same = array_filter( Fake_Terms::$rows, static fn( $r ) => $r['taxonomy'] === $taxonomy && $r['name'] === $name );
+	if ( $same && in_array( $args['slug'] ?? '', array_column( Fake_Terms::$rows, 'slug' ), true ) ) {
+		return new class( (int) array_key_first( $same ) ) extends WP_Error {
+			public function __construct( private int $id ) {}
+			public function get_error_data( $code = '' ) {
+				return $this->id;
+			}
+		};
+	}
 	$id = max( array_keys( Fake_Terms::$rows ) ) + 1;
 	Fake_Terms::add( $id, $taxonomy, $name );
 	Fake_Terms::$rows[ $id ]['slug'] = $args['slug'] ?? sanitize_title( $name );
 	return [ 'term_id' => $id ];
+}
+function wp_unique_term_slug( $slug, $term ) {
+	for ( $n = 2, $try = $slug; in_array( $try, array_column( Fake_Terms::$rows, 'slug' ), true ); $n++ ) {
+		$try = "{$slug}-{$n}";
+	}
+	return $try;
 }
 function pll_set_term_language( $id, $lang ) {
 	Fake_Terms::$rows[ $id ]['lang'] = $lang;
@@ -128,7 +144,12 @@ Fake_Terms::$error = 'db_error';
 t( 'resolve: a failed insert is skipped', Terms::resolve( 'category', [ 'Baru', 'Laravel' ], 'id' ), [ 1 => 12 ] );
 t( 'resolve: a failed insert is logged', count( Fake_WP::$logs ), 1 );
 Fake_Terms::$error = 'term_exists';
-t( 'resolve: an existing term from the error is used', Terms::resolve( 'category', [ 'Baru' ], 'id' ), [ 12 ] );
+t( 'resolve: an existing term from the error is used', Terms::resolve( 'category', [ 'Baru' ], '' ), [ 12 ] );
+
+reset_terms();
+Terms::resolve( 'post_tag', [ 'C++', 'C#' ], 'id' );
+$ids = Terms::resolve( 'post_tag', [ 'C++', 'C#' ], 'en' );
+t( 'resolve: C++ and C# never borrow the term of another language', array_map( static fn( $id ) => Fake_Terms::$rows[ $id ]['lang'], $ids ), [ 'en', 'en' ] );
 
 reset_terms();
 t( 'translate: uses the linked translation', Terms::translate( [ 12 ], [ 'Anything' ], 'id', 'en' ), [ 13 ] );

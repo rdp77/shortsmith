@@ -66,7 +66,7 @@ class Settings {
 			'publish_mode'        => [ 'section' => 'publish', 'type' => 'select', 'default' => 'publish', 'label' => 'Publish mode', 'options' => [ 'publish' => 'Publish automatically', 'draft' => 'Save as draft' ] ],
 			'publish_per_day'     => [ 'section' => 'publish', 'type' => 'number', 'default' => 2, 'min' => 1, 'max' => 20, 'label' => 'Max videos published per day', 'help' => 'The rest is scheduled for the following days.' ],
 			'publish_delay_hours' => [ 'section' => 'publish', 'type' => 'number', 'default' => 0, 'min' => 0, 'max' => 168, 'label' => 'Publish delay (hours)', 'help' => 'Set it to 24, for example, to have time to pull a wrong article before it goes live.' ],
-			'category_id'         => [ 'section' => 'publish', 'type' => 'number', 'default' => 0, 'min' => 0, 'max' => 99999999, 'label' => 'Default category ID (0 = WordPress default)' ],
+			'category_id'         => [ 'section' => 'publish', 'type' => 'number', 'default' => 0, 'min' => 0, 'max' => 99999999, 'label' => 'Default category ID, used when no category fits (0 = WordPress default)' ],
 			'default_tags'        => [ 'section' => 'publish', 'type' => 'text', 'default' => '', 'label' => 'Default tags (comma-separated)' ],
 			'featured_image'      => [ 'section' => 'publish', 'type' => 'bool', 'default' => 1, 'label' => 'Create a title card as the featured image', 'help' => 'A WebP image with the article title and keyword, in the article language. The YouTube thumbnail is used when a card cannot be created.' ],
 			'ai_label'            => [ 'section' => 'publish', 'type' => 'bool', 'default' => 1, 'label' => 'Add a "created with the help of AI" note at the end of articles' ],

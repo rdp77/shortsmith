@@ -60,7 +60,7 @@ Set the **heartbeat URL** to an external monitor (e.g. an UptimeRobot heartbeat)
 ## Polylang
 
 - Language codes in the settings (default `id` and `en`) are matched to Polylang languages by slug or locale. If the language does not exist in Polylang yet, the video is marked `failed` and an email is sent **before** any post is created.
-- Each post's language is verified after being set, then categories, tags, and the featured image are created per language, and the articles are linked as translations.
+- Each post's language is verified after being set, then categories, tags, and the featured image are set per language, and the articles are linked as translations. The other languages use the translations of the first article's categories. A missing translation is created and linked.
 - **Settings > Schedule and publishing > Test Polylang**: "Check Polylang" shows detected languages and the state of the latest articles. "Fix language of existing articles" resets the language and translation links of older articles. Per-video buttons are in the video list.
 - No-AI mode produces only one article (the transcript's language), so there are no other language versions.
 
@@ -68,9 +68,10 @@ Set the **heartbeat URL** to an external monitor (e.g. an UptimeRobot heartbeat)
 
 AI mode (prompt 3.1) produces, per language:
 
-- **SEO fields:** a focus keyword (2-4 words), a 50-65 character title with the keyword that is not a copy of the video title, a 3-6 word slug, a 120-155 character meta description, a 2-3 sentence summary, and 3-5 tags. The meta description and focus keyword are also written to Yoast (`_yoast_wpseo_metadesc`, `_yoast_wpseo_focuskw`) and Rank Math (`rank_math_description`, `rank_math_focus_keyword`).
+- **SEO fields:** a focus keyword (2-4 words), a 50-65 character title with the keyword that is not a copy of the video title, a 3-6 word slug, a 120-155 character meta description, a 2-3 sentence summary, 1-3 categories, and 3-5 tags. The meta description and focus keyword are also written to Yoast (`_yoast_wpseo_metadesc`, `_yoast_wpseo_focuskw`) and Rank Math (`rank_math_description`, `rank_math_focus_keyword`).
 - **Hierarchy:** an opening paragraph without a heading (keyword in the first sentence), 4-6 descriptive `<h2>` sections of 120-250 words, `<h3>` only inside an `<h2>` section, no `<h1>` or `<h4>`-`<h6>`, and a closing `<h2>` with next steps. Then the FAQ (`<h2>` + one `<h3>` per question), related articles, and the AI note.
 - **Length:** at least the minimum from the settings (default 600 words, never below 300). Shorts transcripts are short, so the AI may **expand the topic** with accurate general knowledge (definitions, background, steps, pitfalls, examples) that stays on the video's topic. Inventing specific numbers, prices, versions, quotes, or claims about what the video said is forbidden. The video description and tags (YouTube Data API) are sent as extra context.
+- **Categories and tags:** the AI gets the names already on the site (the 100 most used categories and 200 most used tags) and picks from them. The plugin then compares its answer with every term, ignoring case, accents, punctuation, and word order. An article gets at most 3 categories and 5 tags (default tags included), of which at most 1 category and 2 tags are new. Versions stay in tags but not in categories: "PHP 7" and "PHP 8" are two tags in the category "PHP". When no category fits, and in no-AI mode, the default category from the settings is used. The video list shows both per article.
 - **Internal links:** up to 3 published Shortsmith articles in the same language, preferring shared tags.
 - **Schema:** FAQPage and VideoObject (upload date and duration from the video), injected into Yoast / Rank Math when active, and `hreflang` with `x-default` when Polylang is not used.
 

@@ -2,6 +2,20 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.20.0] - 2026-12-25
+
+### Added
+- **Automatic categories.** The AI picks up to 3 categories per article from the ones on your site, and adds at most 1 new one when nothing fits. "PHP 8" is filed under "PHP". With Polylang, the other languages get the linked translations. The default category is used when no category fits and in no-AI mode.
+- The video list shows the categories and tags of every article, and the dry-run result shows the suggested categories.
+
+### Changed
+- **Tags reuse the ones on your site**, also when the spelling differs ("Node.js" and "NodeJS"). An article gets at most 5 tags including your default tags, and at most 2 of them are new. Existing articles keep their categories and tags.
+
+### Fixed
+- With Polylang, a tag you made yourself (`laravel`) was not found, and a second one (`laravel-id`) was created.
+- **Fix language (Polylang)** replaced the categories of an article with the default category.
+- With Polylang, related articles were never chosen by shared tags, only by date.
+
 ## [0.19.0] - 2026-12-25
 
 ### Added

@@ -144,9 +144,14 @@ class Terms {
 	/** @return int New term ID, or 0 when it could not be created. The article is published without it. */
 	private static function create( string $name, string $taxonomy, string $slug ): int {
 		$name = sanitize_text_field( $name );
-		$r    = wp_insert_term( wp_slash( $name ), $taxonomy, '' !== $slug ? [ 'slug' => sanitize_title( $name ) . '-' . $slug ] : [] );
+		$args = [];
+		if ( '' !== $slug ) {
+			// C++ and C# share the slug "c". WordPress would answer a taken slug with the same name in another language.
+			$args['slug'] = wp_unique_term_slug( sanitize_title( $name ) . '-' . $slug, (object) [ 'taxonomy' => $taxonomy, 'parent' => 0 ] );
+		}
+		$r = wp_insert_term( wp_slash( $name ), $taxonomy, $args );
 		if ( is_wp_error( $r ) ) {
-			$id = (int) $r->get_error_data( 'term_exists' );
+			$id = '' === $slug ? (int) $r->get_error_data( 'term_exists' ) : 0;
 			if ( ! $id ) {
 				Logger::warning( 'term_failed', "Could not create the {$taxonomy} \"{$name}\": " . $r->get_error_message() );
 			}
