@@ -3,6 +3,7 @@
 A personal WordPress plugin that turns **your own YouTube Shorts** into two articles (Indonesian and English) with FAQ and schema, then publishes them automatically every week.
 
 - PHP 8.1+, WordPress 6.0+
+- GD with FreeType and WebP for the title cards (without it, the YouTube thumbnail is used)
 - No OAuth: static API keys only (YouTube Data API, Supadata, and an OpenAI-compatible endpoint such as Gemini or OpenAI)
 
 > The admin UI is in English. Button and menu labels below are quoted exactly as they appear.
@@ -48,10 +49,18 @@ Set the **heartbeat URL** to an external monitor (e.g. an UptimeRobot heartbeat)
 - Extra languages are created from the already published article (adaptation, not word-for-word translation), follow the source article's status, and are linked as Polylang translations. If they fail the quality gate, they are saved as drafts. The status of already published videos does not change.
 - Every language in use must exist in Polylang. A language that cannot be found stops processing before any post is created.
 
+## Featured images
+
+- Every article gets a 1200x630 WebP title card: its title, the site domain, and its focus keyword in very large type. All languages of one video share one color. Cards are drawn by PHP on your server, without AI or outside services.
+- The YouTube thumbnail is used instead when PHP cannot create the card, or when the title or keyword uses characters the font does not have (Arabic, Chinese, Japanese, Korean, Russian, Hindi, Thai). The reason is in the Log.
+- Updating an old article also redraws its card or replaces its YouTube thumbnail. If that fails, the current image stays.
+- **Settings > Schedule and publishing > Replace old thumbnails** gives existing articles a card. Images you chose yourself are never changed, and the old files stay in the media library.
+- With title cards on, Polylang does not synchronize the featured image between translations of these articles. Set your own image on each language separately.
+
 ## Polylang
 
 - Language codes in the settings (default `id` and `en`) are matched to Polylang languages by slug or locale. If the language does not exist in Polylang yet, the video is marked `failed` and an email is sent **before** any post is created.
-- Each post's language is verified after being set, then categories, tags, and the thumbnail are created per language, and the articles are linked as translations.
+- Each post's language is verified after being set, then categories, tags, and the featured image are created per language, and the articles are linked as translations.
 - **Settings > Schedule and publishing > Test Polylang**: "Check Polylang" shows detected languages and the state of the latest articles. "Fix language of existing articles" resets the language and translation links of older articles. Per-video buttons are in the video list.
 - No-AI mode produces only one article (the transcript's language), so there are no other language versions.
 
@@ -107,7 +116,7 @@ flowchart TD
     LANG -- Yes --> GATE{"Passed quality gate?"}
     GATE -- No --> DRF["Save as draft + email"]
     GATE -- Yes --> PUB["Publish or schedule<br/>(publish mode, daily limit, publish delay)"]
-    PUB --> LNK["Set language, categories, tags, thumbnail<br/>link Polylang translations"]
+    PUB --> LNK["Set language, categories, tags, title card<br/>link Polylang translations"]
     DRF --> LNK
 
     LNK --> W["After the queue: check published videos"]
@@ -176,6 +185,7 @@ shortsmith.php            bootstrap
 includes/                 classes (autoload: Shortsmith\Quality_Gate => class-quality-gate.php)
 migrations/               ordered database migrations
 assets/                   embed facade + admin CSS
+assets/fonts/             Barlow Condensed for the title cards (SIL Open Font License, see OFL.txt)
 tests/run.php             pure logic tests (php tests/run.php)
 uninstall.php             optional cleanup
 CHANGELOG.md

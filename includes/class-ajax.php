@@ -11,7 +11,7 @@ class Ajax {
 	const NONCE = 'shortsmith_ajax';
 
 	public static function boot(): void {
-		foreach ( [ 'test_ai', 'test_youtube', 'test_supadata', 'test_mail', 'run_start', 'run_sync', 'cancel_job', 'fetch_videos', 'progress', 'reveal_secret', 'fetch_transcript', 'test_polylang', 'repair_polylang', 'list_models' ] as $a ) {
+		foreach ( [ 'test_ai', 'test_youtube', 'test_supadata', 'test_mail', 'run_start', 'run_sync', 'cancel_job', 'fetch_videos', 'progress', 'reveal_secret', 'fetch_transcript', 'test_polylang', 'repair_polylang', 'replace_thumbnails', 'list_models' ] as $a ) {
 			add_action( 'wp_ajax_shortsmith_' . $a, [ self::class, 'handle_' . $a ] );
 		}
 	}
@@ -306,7 +306,7 @@ class Ajax {
 			$ok      = $ok && null !== $slug;
 			$lines[] = "Articles in {$iso}: code '{$code}' => " . ( $slug ? "Polylang language '{$slug}'" : 'NOT FOUND (add the language in Polylang or change the settings)' );
 		}
-		$lines[] = 'Media translation: ' . ( Polylang_Bridge::media_translated() ? 'on (the thumbnail is downloaded per language)' : 'off (one shared thumbnail)' );
+		$lines[] = 'Media translation: ' . ( Polylang_Bridge::media_translated() ? 'on (each image gets the language of its article)' : 'off (images have no language)' );
 
 		$rows = (array) $wpdb->get_results( 'SELECT * FROM ' . Db::table( 'videos' ) . ' WHERE posts_json IS NOT NULL OR post_id_id > 0 ORDER BY id DESC LIMIT 20', ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
 		$shown = 0;
@@ -331,6 +331,17 @@ class Ajax {
 		}
 
 		self::result( $ok, $ok ? 'Polylang is ready' : 'Polylang has problems', $lines );
+	}
+
+	/** The next old YouTube thumbnail => title card. The page repeats the request until "next" is 0. */
+	public static function handle_replace_thumbnails(): void {
+		self::guard();
+		if ( ! Title_Card::supported() ) {
+			self::result( false, 'This server cannot create title cards', [ 'PHP needs the GD extension with FreeType and WebP support.' ] );
+		}
+		@set_time_limit( 0 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+
+		wp_send_json_success( Featured_Image::replace_old( absint( $_POST['after'] ?? 0 ) ) ); // phpcs:ignore WordPress.Security.NonceVerification
 	}
 
 	/** Repairs language and translation links for one video, or for every video with ID + EN articles. */

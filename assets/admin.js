@@ -11,7 +11,7 @@
 			fd = new FormData();
 			Object.keys(o).forEach(function (k) { fd.append(k, o[k]); });
 		}
-		fd.append('nonce', cfg.nonce);
+		fd.set('nonce', cfg.nonce);
 		return fetch(cfg.ajax, { method: 'POST', credentials: 'same-origin', body: fd }).then(function (r) {
 			return r.json().catch(function () { throw new Error('The server response is not JSON (HTTP ' + r.status + '). This is probably a timeout or a PHP error.'); });
 		});
@@ -121,6 +121,39 @@
 		}
 	}
 
+	/**
+	 * Replace old thumbnails, one article per request. Resolves with a normal test result.
+	 * When PHP dies, the same request is sent again: the server then skips that article.
+	 */
+	function replaceThumbnails(data, out) {
+		var done = 0, failed = [], retries = 0;
+		function result() {
+			var title = done === 1 ? '1 thumbnail replaced' : done + ' thumbnails replaced';
+			if (!done && !failed.length) { title = 'There are no old thumbnails to replace.'; }
+			return { success: true, data: { ok: done > 0 || !failed.length, title: title, lines: failed } };
+		}
+		function step(after) {
+			data.set('after', after);
+			return post(data).then(function (res) {
+				if (!res || !res.success) { throw new Error((res && res.data && res.data.message) || 'Request refused.'); }
+				retries = 0;
+				if (res.data.next === undefined) { return res; } // The server cannot create cards.
+				done += res.data.replaced;
+				failed = failed.concat(res.data.failed);
+				if (!res.data.next) { return result(); }
+				out.textContent = 'Replacing... ' + done + ' done';
+				return step(res.data.next);
+			}, function (err) {
+				if (++retries > 5) { throw err; }
+				return new Promise(function (go) { setTimeout(go, 1000); }).then(function () { return step(after); });
+			});
+		}
+		out.textContent = 'Replacing... 0 done';
+		return step(0).catch(function (err) {
+			return { success: true, data: { ok: false, title: 'Stopped, ' + done + ' replaced so far', lines: [err.message].concat(failed) } };
+		});
+	}
+
 	document.addEventListener('click', function (e) {
 		var btn = e.target.closest('[data-ss-test]');
 		if (!btn || !form) { return; }
@@ -139,7 +172,7 @@
 		out.className = 'ss-result is-loading';
 		out.textContent = 'Testing... (a video test can take 30-90 seconds)';
 
-		post(data).then(function (res) { renderResult(out, res); })
+		(btn.dataset.ssTest === 'replace_thumbnails' ? replaceThumbnails(data, out) : post(data)).then(function (res) { renderResult(out, res); })
 			.catch(function (err) { out.className = 'ss-result is-fail'; out.textContent = err.message; })
 			.then(function () { btn.disabled = false; });
 	});

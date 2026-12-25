@@ -82,24 +82,9 @@ class Publisher {
 
 		$warnings = [];
 		$new      = [];
-		$shared   = null;
-		if ( $existing && ! ( $pll && Polylang_Bridge::media_translated() ) ) {
-			$shared = (int) get_post_thumbnail_id( (int) reset( $existing ) ) ?: null;
-		}
 
 		foreach ( $articles as $key => $art ) {
-			$thumb = 0;
-			if ( ! empty( $s['featured_image'] ) ) {
-				if ( $pll && Polylang_Bridge::media_translated() ) {
-					$thumb = $this->sideload_thumbnail( $vid, $art['title'] );
-					if ( $thumb > 0 ) {
-						pll_set_post_language( $thumb, $codes[ $key ] );
-					}
-				} else {
-					$shared = $shared ?? $this->sideload_thumbnail( $vid, $art['title'] );
-					$thumb  = (int) $shared;
-				}
-			}
+			$thumb = empty( $s['featured_image'] ) ? 0 : Featured_Image::create( $vid, (string) $art['title'], (string) ( $art['focus_keyword'] ?? '' ), $codes[ $key ] );
 
 			[ $post_id, $warn ] = $this->insert_post( $vid, $art, $codes[ $key ], $key, $post_status, $when, $thumb, $pll );
 			$new[ $key ]        = $post_id;
@@ -217,6 +202,9 @@ class Publisher {
 			$res  = wp_update_post( wp_slash( [ 'ID' => $pid ] + $this->fields( $vid, $art, $code, (string) $key, $art['tags'] ) ), true );
 			if ( is_wp_error( $res ) ) {
 				throw new \RuntimeException( "Could not update post #{$pid}: " . $res->get_error_message() );
+			}
+			if ( ! empty( Settings::get( 'featured_image' ) ) ) {
+				Featured_Image::refresh( $pid, $vid, (string) $art['title'], (string) ( $art['focus_keyword'] ?? '' ), $code );
 			}
 			$updated[ $key ] = $pid;
 		}
@@ -348,28 +336,5 @@ class Publisher {
 	/** Minutes between scheduled articles: 3 hours, or less when more must fit between 09:00 and 23:00. Pure function. */
 	public static function slot_minutes( int $per_day ): int {
 		return min( 180, intdiv( 14 * 60, max( 1, $per_day ) ) );
-	}
-
-	/** Download the thumbnail into the media library (not a hotlink). Failure does not stop publishing. */
-	private function sideload_thumbnail( string $vid, string $alt ): int {
-		require_once ABSPATH . 'wp-admin/includes/media.php';
-		require_once ABSPATH . 'wp-admin/includes/file.php';
-		require_once ABSPATH . 'wp-admin/includes/image.php';
-
-		foreach ( [ 'maxresdefault', 'hqdefault' ] as $name ) {
-			Lock::touch();
-			$url  = "https://i.ytimg.com/vi/{$vid}/{$name}.jpg";
-			$head = wp_remote_head( $url, [ 'timeout' => 10 ] );
-			if ( is_wp_error( $head ) || 200 !== (int) wp_remote_retrieve_response_code( $head ) ) {
-				continue;
-			}
-			$id = media_sideload_image( $url, 0, $alt, 'id' );
-			if ( ! is_wp_error( $id ) ) {
-				update_post_meta( (int) $id, '_wp_attachment_image_alt', sanitize_text_field( $alt ) );
-				return (int) $id;
-			}
-		}
-		Logger::warning( 'thumbnail_failed', 'The thumbnail could not be downloaded, so the article has no featured image.', $vid );
-		return 0;
 	}
 }
