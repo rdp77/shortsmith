@@ -194,7 +194,7 @@ CHANGELOG.md
 
 ## Security
 
-- API keys and the SMTP password are stored encrypted with a key derived from the WordPress salts. If the salts in `wp-config.php` change, re-enter the keys.
+- API keys and the SMTP password are stored encrypted with a random key that the plugin keeps in the database, so changing the WordPress salts does not affect them. Someone with the whole database or a backup of it can decrypt them, so keep backups private.
 - All admin actions use nonces and the `manage_options` capability.
 - AI output is sanitized (`wp_kses_post`), JSON-LD is escaped, and video content is treated as data in the prompt.
 

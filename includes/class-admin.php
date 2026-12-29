@@ -663,10 +663,11 @@ class Admin {
 				echo '<label class="ss-switch"><input type="checkbox" id="' . esc_attr( $id ) . '" name="' . esc_attr( $name ) . '" value="1"' . checked( ! empty( $val ), true, false ) . '><span class="ss-switch__track"></span></label>';
 				break;
 			case 'secret':
-				$has = '' !== (string) $val;
+				$has   = '' !== (string) $val;
+				$empty = Settings::is_unreadable( $key ) ? 'saved but unreadable, enter it again' : 'empty';
 				echo '<div class="ss-secret"><input type="password" autocomplete="new-password" id="' . esc_attr( $id ) . '" name="' . esc_attr( $name ) . '" placeholder="' . ( $has ? 'Saved. Click Show to reveal it, or type a new key.' : 'Not set' ) . '">';
 				echo '<button type="button" class="button" data-ss-eye data-key="' . esc_attr( $key ) . '" data-stored="' . ( $has ? '1' : '0' ) . '">Show</button>';
-				echo $has ? '<span class="ss-chip ss-chip--ok">saved: ' . esc_html( Settings::mask( (string) $val ) ) . '</span>' : '<span class="ss-chip ss-chip--warn">empty</span>'; // phpcs:ignore WordPress.Security.EscapeOutput
+				echo $has ? '<span class="ss-chip ss-chip--ok">saved: ' . esc_html( Settings::mask( (string) $val ) ) . '</span>' : '<span class="ss-chip ss-chip--warn">' . esc_html( $empty ) . '</span>'; // phpcs:ignore WordPress.Security.EscapeOutput
 				echo '</div>';
 				break;
 			case 'select':

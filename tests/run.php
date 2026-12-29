@@ -8,9 +8,10 @@ define( 'ABSPATH', __DIR__ . '/' );
 define( 'SHORTSMITH_DIR', dirname( __DIR__ ) . '/' );
 require SHORTSMITH_DIR . 'includes/autoload.php';
 
-// Minimal stub so Settings::get() works in tests (no WordPress, every value = default).
+// Minimal options stub (no WordPress): every value = default until a test sets it.
+$options = [];
 function get_option( $key, $default = false ) {
-	return $default;
+	return $GLOBALS['options'][ $key ] ?? $default;
 }
 
 use Shortsmith\{Youtube, Output_Parser, Quality_Gate, Schema, Pipeline, Duplicate_Detector, Scheduler, Notifier, Changelog, Supadata, Plain_Article, Polylang_Bridge, Languages, Prompt, Title, Title_Card, Featured_Image};
@@ -439,6 +440,7 @@ if ( class_exists( 'Normalizer' ) ) {
 
 require __DIR__ . '/featured-image.php';
 require __DIR__ . '/terms.php';
+require __DIR__ . '/secrets.php';
 
 // ---- Categories in the AI answer and the prompt
 $many = Output_Parser::parse( json_encode( [ 'id' => [ 'categories' => [ 'A', '', [ 'x' ], 'B', 'C', 'D' ] ] + $good ] ), [ 'id' ] );

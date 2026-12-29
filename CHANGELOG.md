@@ -2,6 +2,15 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.21.0] - 2026-12-29
+
+### Fixed
+- **API keys and the SMTP password became empty when the WordPress salts changed**, for example through a security plugin that rotates them. They are now encrypted with the plugin's own key, stored in the database. Existing values are converted automatically during the update. Values that were already unreadable must be entered once more.
+- Saving the settings no longer erases a stored key that cannot be read, and the settings page now says "saved but unreadable" instead of "empty".
+
+### Security
+- The encryption key is stored in the same database as the encrypted values, so anyone who can read the whole database (or a backup of it) can also read the API keys.
+
 ## [0.20.0] - 2026-12-25
 
 ### Added

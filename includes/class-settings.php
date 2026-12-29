@@ -10,6 +10,9 @@ defined( 'ABSPATH' ) || exit;
 class Settings {
 	const OPTION = 'shortsmith_settings';
 
+	/** Encryption key of the secrets. In the same option, so the key and the values are always written together. */
+	private const CRYPTO_KEY = 'crypto_key';
+
 	/** Minimum article length to be SEO-worthy (also applies to old stored values). */
 	const SEO_MIN_WORDS = 300;
 
@@ -127,10 +130,12 @@ class Settings {
 		if ( null !== self::$cache ) {
 			return self::$cache;
 		}
-		$stored = (array) get_option( self::OPTION, [] );
+		$stored     = (array) get_option( self::OPTION, [] );
+		$crypto_key = (string) ( $stored[ self::CRYPTO_KEY ] ?? '' );
+		unset( $stored[ self::CRYPTO_KEY ] );
 		foreach ( self::secret_keys() as $key ) {
 			if ( isset( $stored[ $key ] ) ) {
-				$stored[ $key ] = Crypto::decrypt( (string) $stored[ $key ] );
+				$stored[ $key ] = Crypto::decrypt( (string) $stored[ $key ], $crypto_key );
 			}
 		}
 		self::$cache = array_merge( self::defaults(), $stored );
@@ -140,6 +145,12 @@ class Settings {
 	public static function get( string $key, $default = null ) {
 		$all = self::all();
 		return $all[ $key ] ?? $default;
+	}
+
+	/** Whether a secret is stored but cannot be decrypted, so it has to be entered again. */
+	public static function is_unreadable( string $key ): bool {
+		$stored = (array) get_option( self::OPTION, [] );
+		return '' !== (string) ( $stored[ $key ] ?? '' ) && '' === (string) self::get( $key, '' );
 	}
 
 	/** Masked display for secrets: first and last 4 characters. */
@@ -217,9 +228,13 @@ class Settings {
 	}
 
 	public static function save( array $clean ): void {
-		$store = $clean;
+		$stored     = (array) get_option( self::OPTION, [] );
+		$crypto_key = Crypto::ensure_key( (string) ( $stored[ self::CRYPTO_KEY ] ?? '' ) );
+		$store      = [ self::CRYPTO_KEY => $crypto_key ] + $clean;
 		foreach ( self::secret_keys() as $key ) {
-			$store[ $key ] = Crypto::encrypt( (string) ( $clean[ $key ] ?? '' ) );
+			$plain = (string) ( $clean[ $key ] ?? '' );
+			// Empty means "not changed" (see sanitize()), so a value that cannot be read now is not erased.
+			$store[ $key ] = '' !== $plain ? Crypto::encrypt( $plain, $crypto_key ) : (string) ( $stored[ $key ] ?? '' );
 		}
 		update_option( self::OPTION, $store, false );
 		self::$cache = null;
