@@ -6,12 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 - **Warning for missing keys** on every admin page when a key that your settings need is empty or cannot be read.
-- **Uploads to check per channel** (Settings > YouTube), 50 by default and up to 5000, to import older Shorts. Older videos are processed first and use Supadata credits and AI tokens.
+- **Uploads to check per channel** (Settings > YouTube), 50 by default and up to 1000, to import older Shorts. Older videos are processed first and use Supadata credits and AI tokens.
 - The tests now also run in a real WordPress (`tests/wordpress.sh`).
 
 ### Changed
-- **A video that hits a rate limit (HTTP 429) is tried again after about 6 hours**, up to 4 times, instead of waiting for the next weekly run.
-- Retries wait as long as the service asks, up to 60 seconds. When it asks for more, the request stops right away.
+- **A video that hits a rate limit (HTTP 429) is tried again after about 6 hours**, up to 4 times, instead of waiting for the next weekly run. This also applies to translations of an article that is already published.
+- Retries wait as long as the service asks, up to 60 seconds (10 seconds for buttons in the admin). When it asks for more, the request stops right away.
+- Checking which uploads are new takes 2 database queries instead of one per new video.
 
 ### Fixed
 - Without Polylang, an article with only one published language no longer gets an `x-default` hreflang tag.

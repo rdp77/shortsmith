@@ -42,7 +42,7 @@ class Settings {
 			// YouTube.
 			'channel_id'          => [ 'section' => 'youtube', 'type' => 'textarea', 'default' => '', 'label' => 'YouTube channels', 'help' => 'One channel per line: an ID starting with UC, an @handle, or a channel URL. Any public channel works. Make sure you have permission before publishing articles based on videos owned by someone else.' ],
 			'youtube_api_key'     => [ 'section' => 'youtube', 'type' => 'secret', 'default' => '', 'label' => 'YouTube Data API key', 'help' => 'A regular API key (not OAuth). Used to read video duration and status.' ],
-			'uploads_limit'       => [ 'section' => 'youtube', 'type' => 'number', 'default' => 50, 'min' => 50, 'max' => 5000, 'label' => 'Uploads to check per channel', 'help' => 'The latest uploads of each channel, including regular videos. Raise it to import older Shorts. They join the queue and are processed before newer ones, which uses Supadata credits and AI tokens.' ],
+			'uploads_limit'       => [ 'section' => 'youtube', 'type' => 'number', 'default' => 50, 'min' => 50, 'max' => 1000, 'label' => 'Uploads to check per channel', 'help' => 'The latest uploads of each channel, including regular videos. Raise it to import older Shorts. They join the queue and are processed before newer ones, which uses Supadata credits and AI tokens.' ],
 
 			// Transcript.
 			'supadata_api_key'    => [ 'section' => 'transcript', 'type' => 'secret', 'default' => '', 'label' => 'Supadata API key', 'help' => 'From dash.supadata.ai. The transcript of each video is fetched automatically, stored in the database, then used by the AI or published directly.' ],

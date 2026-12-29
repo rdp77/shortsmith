@@ -12,7 +12,7 @@ class Duplicate_Detector {
 	const SIMILARITY_THRESHOLD = 0.88;
 
 	/**
-	 * Layers (a) and (b) for many videos at once: one query to the plugin table, post meta is only checked for the rest.
+	 * Layers (a) and (b) for many videos at once: one query to the plugin table, and one to the post meta for the rest.
 	 *
 	 * @param string[] $video_ids
 	 * @return string[] Video IDs not seen before.
@@ -22,25 +22,13 @@ class Duplicate_Detector {
 		if ( ! $video_ids ) {
 			return [];
 		}
-		$in    = implode( ',', array_fill( 0, count( $video_ids ), '%s' ) );
-		$known = (array) $wpdb->get_col( $wpdb->prepare( 'SELECT video_id FROM ' . Db::table( 'videos' ) . " WHERE video_id IN ({$in})", $video_ids ) ); // phpcs:ignore WordPress.DB.PreparedSQL
-		return array_values( array_filter( array_diff( $video_ids, $known ), fn( $id ) => 0 === $this->post_for_video( (string) $id ) ) );
-	}
-
-	public function post_for_video( string $video_id ): int {
-		$ids = get_posts(
-			[
-				'post_type'        => 'any',
-				'post_status'      => 'any',
-				'meta_key'         => '_shortsmith_video_id', // phpcs:ignore WordPress.DB.SlowDBQuery
-				'meta_value'       => $video_id, // phpcs:ignore WordPress.DB.SlowDBQuery
-				'fields'           => 'ids',
-				'posts_per_page'   => 1,
-				'no_found_rows'    => true,
-				'suppress_filters' => true,
-			]
-		);
-		return $ids ? (int) $ids[0] : 0;
+		$in   = static fn( array $ids ) => implode( ',', array_fill( 0, count( $ids ), '%s' ) );
+		$rest = array_values( array_diff( $video_ids, (array) $wpdb->get_col( $wpdb->prepare( 'SELECT video_id FROM ' . Db::table( 'videos' ) . " WHERE video_id IN ({$in( $video_ids )})", $video_ids ) ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL
+		if ( ! $rest ) {
+			return [];
+		}
+		$posted = (array) $wpdb->get_col( $wpdb->prepare( "SELECT m.meta_value FROM {$wpdb->postmeta} m JOIN {$wpdb->posts} p ON p.ID = m.post_id WHERE m.meta_key = '_shortsmith_video_id' AND p.post_status NOT IN ('trash','auto-draft') AND m.meta_value IN ({$in( $rest )})", $rest ) ); // phpcs:ignore WordPress.DB.PreparedSQL
+		return array_values( array_diff( $rest, $posted ) );
 	}
 
 	/** Layer (c). Returns the ID of a similar post, or 0. */

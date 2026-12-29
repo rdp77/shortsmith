@@ -64,9 +64,14 @@ class Pipeline {
 				$ok = true;
 				if ( $fresh ) {
 					Progress::merge( [ 'message' => 'Fetching the YouTube upload list and detecting new videos...' ] );
-					$found = []; // Only fetch() reports these counts.
+					$found     = []; // Only fetch() reports these counts.
+					$all_found = true;
 					$this->recheck_shorts( $found, Db::now() );
-					$ok = $this->discover( $found );
+					// A large import must not use up the request. The videos left are found again by the next run.
+					$ok = $this->discover( $found, $this->job ? time() + Scheduler::WORK_SECONDS : PHP_INT_MAX, $all_found );
+					if ( ! $all_found ) {
+						Logger::info( 'discover_paused', 'There are more new videos than one run can check. The next run or "Fetch YouTube data" finds the rest.' );
+					}
 				}
 				$start = '' !== $since ? $since : Db::now(); // After the recheck, which also touches updated_at.
 
@@ -660,7 +665,8 @@ class Pipeline {
 						throw $e;
 					}
 					$last  = $e;
-					$draft = [ 'done' => true, 'error' => mb_substr( $e->getMessage(), 0, 150 ) ];
+					$retry = 429 === (int) $e->getCode() && Scheduler::retry_later( $vid ) ? ' Tried again in about ' . Scheduler::RETRY_HOURS . ' hours.' : '';
+					$draft = [ 'done' => true, 'error' => mb_substr( $e->getMessage(), 0, 150 ) . $retry ];
 					Logger::warning( 'language_failed', "The {$name} version could not be created: " . $e->getMessage(), $vid, Logger::exception_context( $e, [ 'lang' => $lang ] ) );
 				}
 				$this->drafts[ $vid ][ $lang ] = $draft;

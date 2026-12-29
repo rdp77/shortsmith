@@ -8,6 +8,9 @@ class Http {
 	/** A longer wait asked by the server is not worth blocking the run for: fail now, the video is tried again later. */
 	const MAX_WAIT = 60;
 
+	/** The same when a browser waits for the answer: proxies cut a request off after about 60 seconds. */
+	const MAX_WAIT_AJAX = 10;
+
 	/**
 	 * @param string[] $mask Secret values to mask out of error messages.
 	 * @throws \RuntimeException Exception code = HTTP status (0 for network errors).
@@ -50,7 +53,7 @@ class Http {
 				}
 				$header = wp_remote_retrieve_header( $res, 'retry-after' );
 				$wait   = max( $wait, self::asked_wait( is_string( $header ) ? $header : '', $raw, time() ) );
-				if ( $wait > self::MAX_WAIT ) {
+				if ( $wait > ( wp_doing_ajax() ? self::MAX_WAIT_AJAX : self::MAX_WAIT ) ) {
 					throw $last;
 				}
 			}

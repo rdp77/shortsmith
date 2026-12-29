@@ -1,7 +1,7 @@
 <?php
 /** One step of tests/wordpress.sh, run inside the WordPress container. Exits with 1 when a check fails. */
 
-use Shortsmith\{Admin, Db, Migrator, Pipeline, Scheduler, Seo, Settings};
+use Shortsmith\{Admin, Db, Duplicate_Detector, Languages, Migrator, Pipeline, Scheduler, Seo, Settings};
 
 $step = $argv[1];
 if ( 'install' === $step ) {
@@ -29,12 +29,12 @@ function notices(): string {
 	return ob_get_clean();
 }
 
-/** Answers every outgoing request with $answer( $url ), so no test needs the internet or a real key. */
+/** Answers every outgoing request with $answer( $url, $args ), so no test needs the internet or a real key. */
 function fake_http( callable $answer ): void {
 	add_filter(
 		'pre_http_request',
 		static function ( $pre, $args, $url ) use ( $answer ) {
-			[ $code, $body, $headers ] = $answer( $url ) + [ 200, [], [] ];
+			[ $code, $body, $headers ] = $answer( $url, $args ) + [ 200, [], [] ];
 			return [ 'response' => [ 'code' => $code, 'message' => '' ], 'body' => wp_json_encode( $body ), 'headers' => $headers, 'cookies' => [], 'filename' => null ];
 		},
 		10,
@@ -103,6 +103,66 @@ switch ( $step ) {
 		check( 'fetch succeeds', $res['ok'] && $res['done'], true );
 		check( 'reads 3 pages', $pages, 3 );
 		check( 'stores exactly the limit', (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . Db::table( 'videos' ) ), 120 );
+		break;
+
+	case 'unseen':
+		$post    = wp_insert_post( [ 'post_title' => 'x', 'post_status' => 'draft', 'meta_input' => [ '_shortsmith_video_id' => 'has-article' ] ] );
+		$trashed = wp_insert_post( [ 'post_title' => 'x', 'post_status' => 'trash', 'meta_input' => [ '_shortsmith_video_id' => 'in-trash' ] ] );
+		$new     = array_map( static fn( $n ) => "new{$n}", range( 1, 1000 ) );
+		$before  = $wpdb->num_queries;
+		$unseen  = ( new Duplicate_Detector() )->unseen( array_merge( [ 'video000001', 'has-article', 'in-trash' ], $new ) );
+		check( 'only new videos are left', $unseen, array_merge( [ 'in-trash' ], $new ) );
+		check( '2 queries for 1000 videos', $wpdb->num_queries - $before, 2 );
+		wp_delete_post( $post, true );
+		wp_delete_post( $trashed, true );
+		break;
+
+	case 'language-retry':
+		$vid     = 'video000002';
+		$limited = true;
+		add_filter( 'pre_wp_mail', '__return_true' );
+		$wpdb->update( Db::table( 'videos' ), [ 'transcript' => 'Halo semua.', 'transcript_lang' => 'id' ], [ 'video_id' => $vid ] );
+		fake_http(
+			static function ( string $url, array $args ) use ( &$limited ): array {
+				if ( ! str_contains( $url, '/chat/completions' ) ) {
+					return [ 404 ];
+				}
+				$lang = json_decode( $args['body'], true )['response_format']['json_schema']['schema']['required'][0];
+				if ( 'en' === $lang && $limited ) {
+					return [ 429, [ 'message' => 'quota' ], [ 'retry-after' => '3600' ] ];
+				}
+				$article = [ 'title' => "Title {$lang}", 'slug' => "title-{$lang}", 'meta_description' => 'm', 'summary' => 's', 'content_html' => '<p>Text.</p>', 'faq' => [], 'tags' => [], 'categories' => [] ];
+				return [ 200, [ 'model' => 'fake', 'choices' => [ [ 'message' => [ 'content' => wp_json_encode( [ $lang => $article ] ) ] ] ] ] ];
+			}
+		);
+		$langs = static function () use ( $vid, $wpdb ): array {
+			return array_keys( Languages::posts_map( $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', $vid ), ARRAY_A ) ) );
+		};
+		( new Pipeline() )->run( false, $vid );
+		check( 'the first language is saved', $langs(), [ 'id' ] );
+		$at = (int) wp_next_scheduled( Scheduler::HOOK_RETRY, [ $vid ] );
+		check( 'the limited language is planned', $at > time(), true );
+		wp_unschedule_event( $at, Scheduler::HOOK_RETRY, [ $vid ] );
+		$limited = false;
+		Scheduler::handle_retry( $vid );
+		check( 'the retry adds the language', $langs(), [ 'id', 'en' ] );
+		break;
+
+	case 'ajax-wait':
+		$calls = 0;
+		fake_http(
+			static function () use ( &$calls ): array {
+				++$calls;
+				return [ 429, [], [ 'retry-after' => '20' ] ];
+			}
+		);
+		add_filter( 'wp_doing_ajax', '__return_true' );
+		$start = time();
+		try {
+			Shortsmith\Http::json( 'GET', 'https://example.com' );
+		} catch ( RuntimeException $e ) {
+			check( 'a button does not wait 20 seconds', [ $e->getCode(), $calls, time() - $start < 5 ], [ 429, 1, true ] );
+		}
 		break;
 
 	case 'rate-limit':

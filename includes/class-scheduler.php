@@ -12,7 +12,7 @@ class Scheduler {
 	const HOOK_NOW     = 'shortsmith_run_now'; // Works through the waiting jobs (see Jobs).
 	const HOOK_WATCH   = 'shortsmith_watch'; // Wakes the queue after a worker died.
 	const HOOK_CLEANUP = 'shortsmith_cleanup';
-	const HOOK_RETRY   = 'shortsmith_retry'; // One video that hit a rate limit.
+	const HOOK_RETRY   = 'shortsmith_retry'; // One video, or its missing languages, that hit a rate limit.
 
 	/** 4 retries, 6 hours apart, cover a daily quota. After that the video waits for the weekly run. */
 	const RETRY_HOURS = 6;
@@ -85,11 +85,16 @@ class Scheduler {
 
 	public static function handle_retry( $video_id ): void {
 		global $wpdb;
-		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT status, ai_mode FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', (string) $video_id ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
-		if ( ! $row || 'failed' !== $row['status'] ) {
-			return; // Processed or skipped by hand in the meantime.
+		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT status, ai_mode, posts_json, post_id_id, post_id_en FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', (string) $video_id ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
+		$job = [ 'video_id' => (string) $video_id ];
+		if ( $row && 'failed' === $row['status'] ) {
+			$job += [ 'kind' => 'run', 'mode' => (string) $row['ai_mode'] ];
+		} elseif ( $row && in_array( $row['status'], Post_Sync::SYNCED, true ) && Languages::missing( Languages::targets(), Languages::posts_map( $row ) ) ) {
+			$job += [ 'kind' => 'complete' ]; // The article exists, but a translation hit the limit.
+		} else {
+			return; // Finished or skipped by hand in the meantime.
 		}
-		Jobs::add( [ 'kind' => 'run', 'video_id' => (string) $video_id, 'mode' => (string) $row['ai_mode'] ] );
+		Jobs::add( $job );
 		self::work();
 	}
 
