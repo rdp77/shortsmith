@@ -5,6 +5,9 @@ defined( 'ABSPATH' ) || exit;
 
 /** wp_remote_request wrapper with retry (exponential backoff) for 429/5xx/network errors. */
 class Http {
+	/** A longer wait asked by the server is not worth blocking the run for: fail now, the video is tried again later. */
+	const MAX_WAIT = 60;
+
 	/**
 	 * @param string[] $mask Secret values to mask out of error messages.
 	 * @throws \RuntimeException Exception code = HTTP status (0 for network errors).
@@ -24,7 +27,8 @@ class Http {
 			}
 
 			Lock::touch();
-			$res = wp_remote_request( $url, $args );
+			$res  = wp_remote_request( $url, $args );
+			$wait = 2 ** $i;
 
 			if ( is_wp_error( $res ) ) {
 				$last = new \RuntimeException( self::mask( "Network error for {$host}: " . $res->get_error_message(), $mask ), 0 );
@@ -44,15 +48,32 @@ class Http {
 				if ( 429 !== $code && $code < 500 ) {
 					throw $last; // Other 4xx errors are permanent, do not retry.
 				}
+				$header = wp_remote_retrieve_header( $res, 'retry-after' );
+				$wait   = max( $wait, self::asked_wait( is_string( $header ) ? $header : '', $raw, time() ) );
+				if ( $wait > self::MAX_WAIT ) {
+					throw $last;
+				}
 			}
 
 			if ( $i < $attempts ) {
-				Logger::warning( 'http_retry', "Attempt {$i}/{$attempts} failed, retrying in " . ( 2 ** $i ) . ' seconds: ' . $last->getMessage(), '', [ 'method' => $method, 'host' => $host, 'code' => $last->getCode() ] );
-				sleep( 2 ** $i );
+				Logger::warning( 'http_retry', "Attempt {$i}/{$attempts} failed, retrying in {$wait} seconds: " . $last->getMessage(), '', [ 'method' => $method, 'host' => $host, 'code' => $last->getCode() ] );
+				sleep( $wait );
 			}
 		}
 
 		throw $last;
+	}
+
+	/** Seconds the server asks to wait: the Retry-After header (seconds or a date), or retryDelay in a Google error. 0 = not given. Pure function. */
+	public static function asked_wait( string $header, string $body, int $now ): int {
+		if ( is_numeric( $header ) ) {
+			return max( 0, (int) ceil( (float) $header ) );
+		}
+		$date = '' !== $header ? strtotime( $header ) : false;
+		if ( false !== $date ) {
+			return max( 0, $date - $now );
+		}
+		return preg_match( '/"retryDelay"\s*:\s*"([\d.]+)s"/', $body, $m ) ? (int) ceil( (float) $m[1] ) : 0;
 	}
 
 	private static function extract_error( string $raw ): string {

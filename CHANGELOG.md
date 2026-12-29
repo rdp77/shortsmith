@@ -4,7 +4,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [0.21.0] - 2026-12-29
 
+### Added
+- **Warning for missing keys** on every admin page when a key that your settings need is empty or cannot be read.
+- **Uploads to check per channel** (Settings > YouTube), 50 by default and up to 5000, to import older Shorts. Older videos are processed first and use Supadata credits and AI tokens.
+- The tests now also run in a real WordPress (`tests/wordpress.sh`).
+
+### Changed
+- **A video that hits a rate limit (HTTP 429) is tried again after about 6 hours**, up to 4 times, instead of waiting for the next weekly run.
+- Retries wait as long as the service asks, up to 60 seconds. When it asks for more, the request stops right away.
+
 ### Fixed
+- Without Polylang, an article with only one published language no longer gets an `x-default` hreflang tag.
 - **API keys and the SMTP password became empty when the WordPress salts changed**, for example through a security plugin that rotates them. They are now encrypted with the plugin's own key, stored in the database. Existing values are converted automatically during the update. Values that were already unreadable must be entered once more.
 - Saving the settings no longer erases a stored key that cannot be read, and the settings page now says "saved but unreadable" instead of "empty".
 

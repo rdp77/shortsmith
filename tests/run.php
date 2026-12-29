@@ -455,5 +455,29 @@ t( 'prompt: empty lists left out', str_contains( Prompt::user( [ 'video_id' => '
 $usr = Prompt::user( [ 'video_id' => 'A', 'title' => 'T' ], '', '', [ 'lang' => 'id', 'title' => 'J', 'content_html' => '', 'faq' => [], 'categories' => [ 'Keamanan' ] ] );
 t( 'prompt: source categories listed', str_contains( $usr, '["Keamanan"]' ), true );
 
+// ---- Http: how long to wait before a retry
+use Shortsmith\{Http, Settings};
+$now = strtotime( '2026-12-29 10:00:00 UTC' );
+t( 'http: Retry-After seconds', Http::asked_wait( '30', '', $now ), 30 );
+t( 'http: Retry-After date', Http::asked_wait( 'Tue, 29 Dec 2026 10:01:00 GMT', '', $now ), 60 );
+t( 'http: Retry-After in the past', Http::asked_wait( 'Tue, 29 Dec 2026 09:00:00 GMT', '', $now ), 0 );
+t( 'http: Gemini retryDelay, rounded up', Http::asked_wait( '', '[{"error":{"details":[{"retryDelay": "34.07s"}]}}]', $now ), 35 );
+t( 'http: no wait asked', Http::asked_wait( 'soon', '{"error":{}}', $now ), 0 );
+
+// ---- Settings::missing_secrets
+$labels = static function ( array $s ): array {
+	Settings::override( $s );
+	return array_values( Settings::missing_secrets() );
+};
+t( 'missing keys: nothing before a channel is set', $labels( [] ), [] );
+t( 'missing keys: default setup', $labels( [ 'channel_id' => '@a' ] ), [ 'YouTube Data API key', 'Supadata API key', 'Gemini API key' ] );
+t( 'missing keys: only what the settings use', $labels( [ 'channel_id' => '@a', 'enabled' => 0, 'ai_enabled' => 0, 'youtube_api_key' => 'x' ] ), [] );
+t( 'missing keys: other provider and SMTP', $labels( [ 'channel_id' => '@a', 'youtube_api_key' => 'x', 'supadata_api_key' => 'x', 'provider' => 'openai', 'smtp_enabled' => 1, 'smtp_user' => 'u' ] ), [ 'OpenAI-compatible: API key', 'SMTP password' ] );
+Settings::override( [] );
+
+// ---- Seo::x_default
+t( 'hreflang: no x-default for one language', Shortsmith\Seo::x_default( [ 'id' => 'https://a/1' ] ), '' );
+t( 'hreflang: x-default is the first language', Shortsmith\Seo::x_default( [ 'id' => 'https://a/1', 'en' => 'https://a/2' ] ), 'https://a/1' );
+
 echo "\n{$pass} passed, {$fail} failed\n";
 exit( $fail > 0 ? 1 : 0 );

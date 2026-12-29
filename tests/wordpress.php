@@ -1,0 +1,160 @@
+<?php
+/** One step of tests/wordpress.sh, run inside the WordPress container. Exits with 1 when a check fails. */
+
+use Shortsmith\{Admin, Db, Migrator, Pipeline, Scheduler, Seo, Settings};
+
+$step = $argv[1];
+if ( 'install' === $step ) {
+	define( 'WP_INSTALLING', true );
+}
+$_SERVER['HTTP_HOST']   = 'localhost';
+$_SERVER['REQUEST_URI'] = '/';
+require '/var/www/html/wp-load.php';
+require_once ABSPATH . 'wp-admin/includes/plugin.php';
+
+function check( string $name, $actual, $expected ): void {
+	if ( $actual !== $expected ) {
+		echo "FAIL: {$name}\n  expected: " . var_export( $expected, true ) . "\n  actual  : " . var_export( $actual, true ) . "\n";
+		exit( 1 );
+	}
+	echo "ok: {$name}\n";
+}
+
+function notices(): string {
+	wp_set_current_user( 1 );
+	require_once ABSPATH . 'wp-admin/includes/admin.php';
+	set_current_screen( 'dashboard' );
+	ob_start();
+	Admin::notices();
+	return ob_get_clean();
+}
+
+/** Answers every outgoing request with $answer( $url ), so no test needs the internet or a real key. */
+function fake_http( callable $answer ): void {
+	add_filter(
+		'pre_http_request',
+		static function ( $pre, $args, $url ) use ( $answer ) {
+			[ $code, $body, $headers ] = $answer( $url ) + [ 200, [], [] ];
+			return [ 'response' => [ 'code' => $code, 'message' => '' ], 'body' => wp_json_encode( $body ), 'headers' => $headers, 'cookies' => [], 'filename' => null ];
+		},
+		10,
+		3
+	);
+}
+
+$secrets = [ 'youtube_api_key' => 'yt', 'supadata_api_key' => 'su', 'gemini_api_key' => 'ge', 'openai_api_key' => 'op', 'smtp_pass' => 'sm' ];
+$channel = 'UC' . str_repeat( 'a', 22 );
+
+switch ( $step ) {
+	case 'install':
+		require ABSPATH . 'wp-admin/includes/upgrade.php';
+		wp_install( 'Test', 'admin', 'admin@example.com', false, '', 'password' );
+		break;
+
+	case 'activate':
+		check( 'plugin activates', activate_plugin( 'shortsmith/shortsmith.php' ), null );
+		check( 'no pending migrations', Migrator::pending(), [] );
+		check( 'no key warning on a new install', str_contains( notices(), 'cannot be read' ), false );
+		break;
+
+	case 'legacy': // The database as version 0.20.0 left it.
+		$stored = [ 'channel_id' => $channel, 'min_words' => 700 ];
+		foreach ( $secrets as $key => $plain ) {
+			$nonce          = random_bytes( SODIUM_CRYPTO_SECRETBOX_NONCEBYTES );
+			$stored[ $key ] = 'v1:' . base64_encode( $nonce . sodium_crypto_secretbox( $plain, $nonce, hash( 'sha256', wp_salt( 'auth' ) . '|shortsmith', true ) ) );
+		}
+		update_option( Settings::OPTION, $stored, false );
+		update_option( Migrator::OPTION_APPLIED, array_slice( Migrator::all(), 0, 12 ), false );
+		update_option( Migrator::OPTION_VERSION, '0.20.0', false );
+		break;
+
+	case 'migrated':
+		check( 'update ran all migrations', Migrator::pending(), [] );
+		check( 'update kept the keys', array_intersect_key( Settings::all(), $secrets ), $secrets );
+		break;
+
+	case 'new-salt':
+		check( 'keys survive a salt change', array_intersect_key( Settings::all(), $secrets ), $secrets );
+		check( 'other settings are kept', Settings::get( 'min_words' ), 700 );
+		check( 'no key warning', str_contains( notices(), 'cannot be read' ), false );
+		Settings::override( [ 'supadata_api_key' => '' ] + Settings::all() );
+		check( 'key warning', str_contains( notices(), 'cannot be read: Supadata API key.' ), true );
+		break;
+
+	case 'uploads':
+		Settings::save( [ 'uploads_limit' => 120 ] + Settings::all() );
+		$pages = 0;
+		fake_http(
+			static function ( string $url ) use ( &$pages ): array {
+				parse_str( (string) wp_parse_url( $url, PHP_URL_QUERY ), $q );
+				if ( str_contains( $url, '/playlistItems' ) ) {
+					++$pages;
+					$page = (int) ( $q['pageToken'] ?? 0 );
+					$item = static fn( $n ) => [ 'contentDetails' => [ 'videoId' => sprintf( 'video%06d', $n ), 'videoPublishedAt' => gmdate( 'c', 1700000000 - $n * 60 ) ], 'snippet' => [ 'title' => "Video {$n}" ] ];
+					return [ 200, [ 'items' => array_map( $item, range( $page * 50, $page * 50 + 49 ) ), 'nextPageToken' => (string) ( $page + 1 ) ] ];
+				}
+				if ( str_contains( $url, '/v3/videos' ) ) {
+					return [ 200, [ 'items' => array_map( static fn( $id ) => [ 'id' => $id, 'snippet' => [ 'title' => $id ], 'contentDetails' => [ 'duration' => 'PT30S' ] ], explode( ',', $q['id'] ) ) ] ];
+				}
+				return [ 200 ]; // The /shorts/ page.
+			}
+		);
+		$res = ( new Pipeline() )->fetch();
+		check( 'fetch succeeds', $res['ok'] && $res['done'], true );
+		check( 'reads 3 pages', $pages, 3 );
+		check( 'stores exactly the limit', (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . Db::table( 'videos' ) ), 120 );
+		break;
+
+	case 'rate-limit':
+		$vid   = 'video000000';
+		$calls = 0;
+		fake_http(
+			static function () use ( &$calls ): array {
+				++$calls;
+				return [ 429, [ 'message' => 'slow down' ], [ 'retry-after' => '3600' ] ];
+			}
+		);
+		add_filter( 'pre_wp_mail', '__return_true' );
+		( new Pipeline() )->run( true, $vid );
+		check( 'a dry-run plans no retry', wp_next_scheduled( Scheduler::HOOK_RETRY, [ $vid ] ), false );
+		for ( $i = 1; $i <= Scheduler::MAX_RETRIES; $i++ ) {
+			$calls = 0;
+			1 === $i ? ( new Pipeline() )->run( false, $vid ) : Scheduler::handle_retry( $vid );
+			check( "try {$i}: a long wait is not retried in the same request", $calls, 1 );
+			$at = (int) wp_next_scheduled( Scheduler::HOOK_RETRY, [ $vid ] );
+			check( "try {$i}: planned in 6 hours", abs( $at - time() - 6 * HOUR_IN_SECONDS ) < 60, true );
+			wp_unschedule_event( $at, Scheduler::HOOK_RETRY, [ $vid ] ); // WordPress does this before it runs the event.
+		}
+		Scheduler::handle_retry( $vid );
+		check( 'no retry after the last one', wp_next_scheduled( Scheduler::HOOK_RETRY, [ $vid ] ), false );
+		$calls = 0;
+		$wpdb->update( Db::table( 'videos' ), [ 'status' => 'skipped' ], [ 'video_id' => $vid ] );
+		Scheduler::handle_retry( $vid );
+		check( 'a video skipped by hand is left alone', $calls, 0 );
+		Scheduler::retry_later( 'video000001' ); // For the deactivate step.
+		break;
+
+	case 'hreflang':
+		$ids = [];
+		foreach ( [ 'id' => 'publish', 'en' => 'draft' ] as $lang => $status ) {
+			$ids[ $lang ] = wp_insert_post( [ 'post_title' => $lang, 'post_content' => 'x', 'post_status' => $status ] );
+		}
+		update_post_meta( $ids['id'], '_shortsmith_alts', wp_json_encode( $ids ) );
+		$head = static function () use ( $ids ): string {
+			$GLOBALS['wp_query'] = new WP_Query( [ 'p' => $ids['id'] ] );
+			the_post();
+			ob_start();
+			Seo::print_head();
+			return ob_get_clean();
+		};
+		check( 'no x-default for one published language', str_contains( $head(), 'x-default' ), false );
+		wp_publish_post( $ids['en'] );
+		check( 'x-default for two published languages', str_contains( $head(), 'x-default' ), true );
+		break;
+
+	case 'deactivate':
+		check( 'a retry is planned', (bool) wp_next_scheduled( Scheduler::HOOK_RETRY, [ 'video000001' ] ), true );
+		deactivate_plugins( 'shortsmith/shortsmith.php' );
+		check( 'deactivating removes it', wp_next_scheduled( Scheduler::HOOK_RETRY, [ 'video000001' ] ), false );
+		break;
+}

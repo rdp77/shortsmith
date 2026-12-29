@@ -42,6 +42,7 @@ class Settings {
 			// YouTube.
 			'channel_id'          => [ 'section' => 'youtube', 'type' => 'textarea', 'default' => '', 'label' => 'YouTube channels', 'help' => 'One channel per line: an ID starting with UC, an @handle, or a channel URL. Any public channel works. Make sure you have permission before publishing articles based on videos owned by someone else.' ],
 			'youtube_api_key'     => [ 'section' => 'youtube', 'type' => 'secret', 'default' => '', 'label' => 'YouTube Data API key', 'help' => 'A regular API key (not OAuth). Used to read video duration and status.' ],
+			'uploads_limit'       => [ 'section' => 'youtube', 'type' => 'number', 'default' => 50, 'min' => 50, 'max' => 5000, 'label' => 'Uploads to check per channel', 'help' => 'The latest uploads of each channel, including regular videos. Raise it to import older Shorts. They join the queue and are processed before newer ones, which uses Supadata credits and AI tokens.' ],
 
 			// Transcript.
 			'supadata_api_key'    => [ 'section' => 'transcript', 'type' => 'secret', 'default' => '', 'label' => 'Supadata API key', 'help' => 'From dash.supadata.ai. The transcript of each video is fetched automatically, stored in the database, then used by the AI or published directly.' ],
@@ -151,6 +152,27 @@ class Settings {
 	public static function is_unreadable( string $key ): bool {
 		$stored = (array) get_option( self::OPTION, [] );
 		return '' !== (string) ( $stored[ $key ] ?? '' ) && '' === (string) self::get( $key, '' );
+	}
+
+	/**
+	 * Secrets the current settings need but that are empty or unreadable. Nothing is reported before a channel is set.
+	 *
+	 * @return array<string,string> key => label.
+	 */
+	public static function missing_secrets(): array {
+		$s = self::all();
+		if ( '' === trim( (string) $s['channel_id'] ) ) {
+			return [];
+		}
+		$needed = [
+			'youtube_api_key'  => true,
+			'supadata_api_key' => $s['enabled'], // Without the weekly run, transcripts can be pasted by hand.
+			'gemini_api_key'   => $s['ai_enabled'] && 'openai' !== $s['provider'],
+			'openai_api_key'   => $s['ai_enabled'] && 'openai' === $s['provider'],
+			'smtp_pass'        => $s['smtp_enabled'] && '' !== $s['smtp_user'],
+		];
+		$missing = array_filter( $needed, static fn( $need, $key ) => $need && '' === (string) $s[ $key ], ARRAY_FILTER_USE_BOTH );
+		return array_map( static fn( $f ) => $f['label'], array_intersect_key( self::schema(), $missing ) );
 	}
 
 	/** Masked display for secrets: first and last 4 characters. */

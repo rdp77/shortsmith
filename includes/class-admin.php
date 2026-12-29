@@ -141,6 +141,10 @@ class Admin {
 		if ( $mig ) {
 			$msgs[] = [ 'error', 'Database migration failed: ' . $mig ];
 		}
+		$keys = Settings::missing_secrets();
+		if ( $keys ) {
+			$msgs[] = [ 'error', 'These keys are empty or cannot be read: ' . implode( ', ', $keys ) . '. Enter them again in Shortsmith > Settings.' ];
+		}
 		$mail = get_transient( 'shortsmith_mail_failed' );
 		if ( $mail ) {
 			$msgs[] = [ 'error', 'Notification email could not be sent: ' . $mail . '. Check the SMTP settings.' ];
@@ -333,7 +337,7 @@ class Admin {
 				<button type="button" class="button" data-ss-sync hidden>Run directly on this page</button>
 			</div>
 			<p class="ss-help"><strong>Process now</strong>: find new videos, fetch transcripts, write articles<?php echo Settings::get( 'ai_enabled' ) ? ' with AI' : ' without AI'; ?>, then <?php echo 'draft' === Settings::get( 'publish_mode' ) ? 'save them as drafts' : 'publish them'; ?>. At most <?php echo (int) Settings::get( 'max_videos_per_run' ); ?> videos per click.</p>
-			<p class="ss-help"><strong>Fetch YouTube data</strong>: only refreshes the video list from every channel (latest 50 uploads per channel) and rechecks which ones are Shorts. Creates no articles and uses no Supadata credits or AI tokens.</p>
+			<p class="ss-help"><strong>Fetch YouTube data</strong>: only refreshes the video list from every channel (latest <?php echo (int) Settings::get( 'uploads_limit' ); ?> uploads per channel) and rechecks which ones are Shorts. Creates no articles and uses no Supadata credits or AI tokens.</p>
 			<p class="ss-help"><strong>Dry-run now</strong>: same as Process now, but no articles are created in WordPress. Credits and tokens are still used.</p>
 			<div class="ss-progress" role="progressbar" aria-label="Run progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden><div class="ss-progress__bar"></div></div>
 			<p class="ss-job__msg" data-ss="msg" role="status" aria-live="polite"></p>

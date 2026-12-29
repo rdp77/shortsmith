@@ -12,6 +12,11 @@ class Scheduler {
 	const HOOK_NOW     = 'shortsmith_run_now'; // Works through the waiting jobs (see Jobs).
 	const HOOK_WATCH   = 'shortsmith_watch'; // Wakes the queue after a worker died.
 	const HOOK_CLEANUP = 'shortsmith_cleanup';
+	const HOOK_RETRY   = 'shortsmith_retry'; // One video that hit a rate limit.
+
+	/** 4 retries, 6 hours apart, cover a daily quota. After that the video waits for the weekly run. */
+	const RETRY_HOURS = 6;
+	const MAX_RETRIES = 4;
 
 	/** Seconds of work per request. WordPress starts at most one cron request per minute, so a shorter request goes on with the next job itself. */
 	const WORK_SECONDS = 60;
@@ -21,6 +26,7 @@ class Scheduler {
 		add_action( self::HOOK_NOW, [ self::class, 'work' ], 10, 0 );
 		add_action( self::HOOK_WATCH, [ self::class, 'work' ], 10, 0 );
 		add_action( self::HOOK_CLEANUP, [ Cleanup::class, 'run' ] );
+		add_action( self::HOOK_RETRY, [ self::class, 'handle_retry' ] );
 		add_action( 'init', [ self::class, 'ensure' ] );
 	}
 
@@ -61,6 +67,30 @@ class Scheduler {
 		} finally {
 			self::reschedule();
 		}
+	}
+
+	/** Plans another try for a video that hit a rate limit. @return bool false when it already had all its retries. */
+	public static function retry_later( string $video_id ): bool {
+		if ( wp_next_scheduled( self::HOOK_RETRY, [ $video_id ] ) ) {
+			return true;
+		}
+		$counter = 'shortsmith_retry_' . $video_id;
+		$tries   = (int) get_transient( $counter );
+		if ( $tries >= self::MAX_RETRIES ) {
+			return false;
+		}
+		set_transient( $counter, $tries + 1, 2 * DAY_IN_SECONDS );
+		return true === wp_schedule_single_event( time() + self::RETRY_HOURS * HOUR_IN_SECONDS, self::HOOK_RETRY, [ $video_id ] );
+	}
+
+	public static function handle_retry( $video_id ): void {
+		global $wpdb;
+		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT status, ai_mode FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', (string) $video_id ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
+		if ( ! $row || 'failed' !== $row['status'] ) {
+			return; // Processed or skipped by hand in the meantime.
+		}
+		Jobs::add( [ 'kind' => 'run', 'video_id' => (string) $video_id, 'mode' => (string) $row['ai_mode'] ] );
+		self::work();
 	}
 
 	/** Runs waiting jobs one at a time. The rest continues in a new request. */

@@ -30,6 +30,6 @@ delete_transient( 'shortsmith_lock' ); // The old lock (<= 0.6.0) used a transie
 delete_transient( 'shortsmith_mail_failed' );
 delete_transient( 'shortsmith_handles' );
 
-foreach ( [ 'shortsmith_run', 'shortsmith_run_now', 'shortsmith_watch', 'shortsmith_cleanup', 'shortsmith_complete', 'shortsmith_refresh' ] as $hook ) {
-	wp_clear_scheduled_hook( $hook );
+foreach ( [ 'shortsmith_run', 'shortsmith_run_now', 'shortsmith_watch', 'shortsmith_cleanup', 'shortsmith_complete', 'shortsmith_refresh', 'shortsmith_retry' ] as $hook ) {
+	wp_unschedule_hook( $hook ); // With any arguments.
 }

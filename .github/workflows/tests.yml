@@ -29,3 +29,12 @@ jobs:
 
       - name: Run tests
         run: php tests/run.php
+
+  wordpress:
+    runs-on: ubuntu-latest
+    name: WordPress
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run tests in WordPress
+        run: bash tests/wordpress.sh

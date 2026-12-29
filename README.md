@@ -87,7 +87,7 @@ Each language is a separate AI call: the first language (the transcript's langua
 
 ```mermaid
 flowchart TD
-    A["Weekly scheduler (site timezone)<br/>or Process now / WP-CLI"] --> B["Fetch 50 latest uploads per channel<br/>(YouTube Data API, RSS fallback)"]
+    A["Weekly scheduler (site timezone)<br/>or Process now / WP-CLI"] --> B["Fetch the latest uploads per channel (50 by default)<br/>(YouTube Data API, RSS fallback)"]
     B --> C{"New video?"}
     C -- Yes --> D{"Short? (checked via<br/>youtube.com/shorts/ID)"}
     D -- No --> SK["Status: skipped"]
@@ -127,7 +127,7 @@ flowchart TD
     WE --> END
 ```
 
-Any unexpected error marks the video `failed` and sends an email; it is retried on the next run (up to 3 attempts; HTTP 429 rate limits do not use up an attempt). A separate cleanup cron runs daily.
+Any unexpected error marks the video `failed` and sends an email; it is retried on the next run (up to 3 attempts; HTTP 429 rate limits do not use up an attempt and are tried again after about 6 hours, up to 4 times). A separate cleanup cron runs daily.
 
 **Job queue.** Heavy work (creating, completing, and refreshing articles, dry-runs, the weekly run) waits in the `shortsmith_jobs` table and runs one job at a time; the Job card lists waiting jobs and can cancel them. **Fetch YouTube data** runs directly, or waits when a job is running. Quick actions (marking Shorts, pulling to draft, transcripts, Polylang repair) always run immediately. A job stays in the table until it is finished. When its PHP process dies, it continues automatically after about 10 minutes and keeps the languages that were already written; after 4 deaths at the same point it is removed and reported in the Log.
 
@@ -135,7 +135,7 @@ Any unexpected error marks the video `failed` and sends an email; it is retried 
 
 Long jobs are split: after 60 seconds of work in one web request, the rest continues in a new background request, also between two AI steps of one video (WP-CLI processes everything at once). An optional **monthly AI token budget** (AI tab) stops AI processing for the rest of the month; the Job card shows this month's token usage.
 
-1. The scheduler (weekly, site timezone) fetches the 50 latest uploads (RSS, limited to 15, is the fallback).
+1. The scheduler (weekly, site timezone) fetches the latest uploads, 50 per channel by default (RSS, limited to 15, is the fallback).
 2. New videos are checked for duration; only Shorts (≤ 180 seconds) continue.
 3. The transcript is fetched via Supadata and stored (required before the next step).
 4. The AI writes one article JSON per target language (or, when AI is disabled, the transcript becomes the article directly).
@@ -188,6 +188,7 @@ migrations/               ordered database migrations
 assets/                   embed facade + admin CSS
 assets/fonts/             Barlow Condensed for the title cards (SIL Open Font License, see OFL.txt)
 tests/run.php             pure logic tests (php tests/run.php)
+tests/wordpress.sh        tests in a real WordPress (needs Docker)
 uninstall.php             optional cleanup
 CHANGELOG.md
 ```

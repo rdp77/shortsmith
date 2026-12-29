@@ -296,19 +296,22 @@ class Pipeline {
 			return true;
 		}
 
-		try {
-			$details = Youtube::fetch_details( array_column( $new, 'video_id' ), (string) $s['youtube_api_key'] );
-		} catch ( \Throwable $e ) {
-			Notifier::error( 'youtube_api_failed', 'YouTube Data API failed: ' . $e->getMessage(), Logger::exception_context( $e, [ 'video_ids' => array_column( $new, 'video_id' ) ] ) );
-			return false;
-		}
-
 		// Listing many channels can use up the budget. Always leave time to store some videos, or the caller would repeat forever.
 		$deadline = max( $deadline, time() + 10 );
-		foreach ( $new as $v ) {
+		$details  = [];
+		foreach ( $new as $i => $v ) {
 			if ( time() >= $deadline ) {
 				$done = false;
 				break;
+			}
+			if ( 0 === $i % 50 ) { // One API call per 50 videos, only for the ones this call gets to.
+				$ids = array_column( array_slice( $new, $i, 50 ), 'video_id' );
+				try {
+					$details = Youtube::fetch_details( $ids, (string) $s['youtube_api_key'] );
+				} catch ( \Throwable $e ) {
+					Notifier::error( 'youtube_api_failed', 'YouTube Data API failed: ' . $e->getMessage(), Logger::exception_context( $e, [ 'video_ids' => $ids ] ) );
+					return false;
+				}
 			}
 			$id  = $v['video_id'];
 			$det = $details[ $id ] ?? null;
@@ -547,11 +550,13 @@ class Pipeline {
 			return 'paused';
 		} catch ( \Throwable $e ) {
 			// HTTP 429 (rate limit / quota) is temporary and not the video's fault: do not use up its 3 attempts.
-			$attempts = 429 === (int) $e->getCode() ? (int) $row['attempts'] : (int) $row['attempts'] + 1;
+			$limited  = 429 === (int) $e->getCode();
+			$attempts = (int) $row['attempts'] + ( $limited ? 0 : 1 );
+			$retry    = $limited && ! $dry && Scheduler::retry_later( $vid ) ? ' It is tried again in about ' . Scheduler::RETRY_HOURS . ' hours.' : '';
 			$this->update( $id, [ 'status' => 'failed', 'attempts' => $attempts, 'error' => mb_substr( "[{$step}] " . $e->getMessage(), 0, 500 ) ] );
 			Notifier::error(
 				'process_failed',
-				"Could not process the video, failed at step {$step}: " . $e->getMessage(),
+				"Could not process the video, failed at step {$step}: " . $e->getMessage() . $retry,
 				Logger::exception_context( $e, [ 'step' => $step, 'attempt' => $attempts, 'mode' => $ai ? 'ai' : 'plain', 'dry_run' => $dry ] ),
 				$vid
 			);

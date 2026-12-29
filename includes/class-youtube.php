@@ -156,7 +156,7 @@ class Youtube {
 
 	/**
 	 * Latest uploads via the channel's uploads playlist (UC... => UU...). Unlike RSS (capped at 15 entries),
-	 * this returns up to 50, so a busy week of uploads is never lost. 1 quota unit per call.
+	 * this reads as many as the "uploads to check" setting. 1 quota unit per 50 videos.
 	 *
 	 * @return array[] same shape as fetch_feed(), oldest first.
 	 */
@@ -164,16 +164,20 @@ class Youtube {
 		if ( 0 !== strpos( $channel_id, 'UC' ) ) {
 			throw new \RuntimeException( 'The channel ID must start with UC.' );
 		}
-		$url = add_query_arg(
-			[
-				'part'       => 'snippet,contentDetails',
-				'playlistId' => 'UU' . substr( $channel_id, 2 ),
-				'maxResults' => 50,
-				'key'        => $api_key,
-			],
-			'https://www.googleapis.com/youtube/v3/playlistItems'
-		);
-		return array_reverse( self::parse_playlist( Http::json( 'GET', $url, [], null, 20, 3, [ $api_key ] ) ) );
+		$limit = (int) Settings::get( 'uploads_limit' );
+		$args  = [
+			'part'       => 'snippet,contentDetails',
+			'playlistId' => 'UU' . substr( $channel_id, 2 ),
+			'maxResults' => 50,
+			'key'        => $api_key,
+		];
+		$out   = [];
+		do {
+			$data              = Http::json( 'GET', add_query_arg( $args, 'https://www.googleapis.com/youtube/v3/playlistItems' ), [], null, 20, 3, [ $api_key ] );
+			$out               = array_merge( $out, self::parse_playlist( $data ) );
+			$args['pageToken'] = rawurlencode( (string) ( $data['nextPageToken'] ?? '' ) );
+		} while ( '' !== $args['pageToken'] && ! empty( $data['items'] ) && count( $out ) < $limit );
+		return array_reverse( array_slice( $out, 0, $limit ) );
 	}
 
 	/** playlistItems.list response => [video_id, title, published] (newest first). Pure function. */

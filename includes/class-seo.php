@@ -77,17 +77,26 @@ class Seo {
 			}
 		}
 
-		$default = '';
+		$urls = [];
 		foreach ( $alts as $code => $pid ) {
 			if ( '' !== (string) $code && 'publish' === get_post_status( (int) $pid ) ) {
-				$url     = get_permalink( (int) $pid );
-				$default = $default ?: $url; // The first language is the one written from the transcript.
-				printf( "<link rel=\"alternate\" hreflang=\"%s\" href=\"%s\" />\n", esc_attr( (string) $code ), esc_url( $url ) );
+				$urls[ $code ] = (string) get_permalink( (int) $pid );
+				printf( "<link rel=\"alternate\" hreflang=\"%s\" href=\"%s\" />\n", esc_attr( (string) $code ), esc_url( $urls[ $code ] ) );
 			}
 		}
-		if ( '' !== $default && count( $alts ) > 1 ) {
+		$default = self::x_default( $urls );
+		if ( '' !== $default ) {
 			printf( "<link rel=\"alternate\" hreflang=\"x-default\" href=\"%s\" />\n", esc_url( $default ) );
 		}
+	}
+
+	/**
+	 * The first language is the one written from the transcript. Pure function.
+	 *
+	 * @param array<string,string> $urls Published languages only.
+	 */
+	public static function x_default( array $urls ): string {
+		return count( $urls ) > 1 ? (string) reset( $urls ) : '';
 	}
 
 	public static function yoast_graph( $graph ) {
