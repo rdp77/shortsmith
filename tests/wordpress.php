@@ -1,7 +1,7 @@
 <?php
 /** One step of tests/wordpress.sh, run inside the WordPress container. Exits with 1 when a check fails. */
 
-use Shortsmith\{Admin, Db, Error_Tracker, Lock, Logger, Duplicate_Detector, Languages, Migrator, Pipeline, Scheduler, Seo, Settings};
+use Shortsmith\{Admin, Db, Error_Tracker, Index_Now, Keywords, Lock, Logger, Duplicate_Detector, Languages, Migrator, Pipeline, Scheduler, Seo, Settings};
 
 $step = $argv[1];
 if ( 'install' === $step ) {
@@ -40,6 +40,11 @@ function fake_http( callable $answer ): void {
 		10,
 		3
 	);
+}
+
+/** A Shortsmith article. */
+function article( string $video, string $keyword, string $status = 'publish', string $lang = 'id', string $content = 'x' ): int {
+	return wp_insert_post( [ 'post_title' => $keyword, 'post_content' => $content, 'post_status' => $status, 'meta_input' => [ '_shortsmith_video_id' => $video, '_shortsmith_lang' => $lang, '_shortsmith_focus_keyword' => $keyword ] ] );
 }
 
 $secrets = [ 'youtube_api_key' => 'yt', 'supadata_api_key' => 'su', 'gemini_api_key' => 'ge', 'openai_api_key' => 'op', 'smtp_pass' => 'sm' ];
@@ -210,6 +215,105 @@ switch ( $step ) {
 		check( 'no x-default for one published language', str_contains( $head(), 'x-default' ), false );
 		wp_publish_post( $ids['en'] );
 		check( 'x-default for two published languages', str_contains( $head(), 'x-default' ), true );
+		break;
+
+	case 'keywords':
+		article( 'kw000000001', 'laravel queue' );
+		article( 'kw000000002', 'redis cache', 'draft' );
+		article( 'kw000000003', 'in the trash', 'trash' );
+		article( 'kw000000004', 'english one', 'publish', 'en' );
+		check( 'used keywords: other videos, same language, newest first', Keywords::used( 'id', 'kw000000009' ), [ 'redis cache', 'laravel queue' ] );
+		check( 'a video does not block itself', Keywords::used( 'id', 'kw000000001' ), [ 'redis cache' ] );
+
+		$vid     = 'video000003';
+		$prompts = [];
+		$wpdb->update( Db::table( 'videos' ), [ 'transcript' => 'Halo semua.', 'transcript_lang' => 'id' ], [ 'video_id' => $vid ] );
+		Settings::override( [ 'target_languages' => 'id' ] + Settings::all() );
+		fake_http(
+			static function ( string $url, array $args ) use ( &$prompts ): array {
+				if ( ! str_contains( $url, '/chat/completions' ) ) {
+					return [ 404 ];
+				}
+				$prompts[] = json_decode( $args['body'], true )['messages'][1]['content'];
+				$article   = [ 'title' => 'Laravel Queue untuk pemula', 'focus_keyword' => 'Laravel Queue', 'slug' => 'q', 'meta_description' => 'm', 'summary' => 's', 'content_html' => '<p>Text.</p>', 'faq' => [], 'tags' => [], 'categories' => [] ];
+				return [ 200, [ 'model' => 'fake', 'choices' => [ [ 'message' => [ 'content' => wp_json_encode( [ 'id' => $article ] ) ] ] ] ] ];
+			}
+		);
+		( new Pipeline() )->run( false, $vid );
+		check( 'the first prompt lists used keywords', str_contains( $prompts[0], '["redis cache","laravel queue"]' ), true );
+		check( 'the revision names the conflict', str_contains( $prompts[1], 'is already used by another article' ), true );
+		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT status, error FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', $vid ), ARRAY_A );
+		check( 'a conflict that stays is a draft', [ $row['status'], str_contains( (string) $row['error'], 'already used' ) ], [ 'drafted', true ] );
+		break;
+
+	case 'auto-links':
+		$target = article( 'li000000001', 'nginx proxy' );
+		article( 'li000000002', 'docker compose', 'draft' );
+		article( 'li000000003', 'english phrase', 'publish', 'en' );
+		$source = article( 'li000000004', 'server linux', 'publish', 'id', '<p>Server linux dengan nginx proxy, docker compose, english phrase, dan apache baru.</p>' );
+		$show   = static function ( int $id ): string {
+			$GLOBALS['wp_query'] = new WP_Query( [ 'p' => $id ] );
+			the_post();
+			return apply_filters( 'the_content', get_the_content() );
+		};
+		$count = static fn() => substr_count( $show( $source ), '<a ' );
+		check( 'off by default', $count(), 0 );
+		Settings::save( [ 'auto_links' => 1 ] + Settings::all() );
+		check( 'links only to a published article in the same language', [ $count(), str_contains( $show( $source ), '<a href="' . esc_url( get_permalink( $target ) ) . '">nginx proxy</a>' ) ], [ 1, true ] );
+		check( 'the stored article is unchanged', str_contains( get_post( $source )->post_content, '<a ' ), false );
+		$new = article( 'li000000005', 'apache baru' );
+		check( 'an old article links to a new one', $count(), 2 );
+		wp_update_post( [ 'ID' => $new, 'meta_input' => [ '_shortsmith_focus_keyword' => 'lain' ] ] );
+		check( 'a refreshed keyword is used at once', $count(), 1 );
+		wp_trash_post( $target );
+		check( 'no link to a trashed article', $count(), 0 );
+		Settings::save( [ 'auto_links' => 0 ] + Settings::all() );
+		break;
+
+	case 'indexnow':
+		$planned = static fn( int $id, ...$more ) => wp_next_scheduled( Index_Now::HOOK, [ $id, ...$more ] );
+		update_option( 'permalink_structure', '/%postname%/' );
+		$GLOBALS['wp_rewrite']->init();
+		update_option( 'blog_public', 0 );
+		check( 'not for a site hidden from search engines', $planned( article( 'in000000001', 'a' ) ), false );
+		update_option( 'blog_public', 1 );
+		check( 'not for a draft', $planned( article( 'in000000002', 'b', 'draft' ) ), false );
+		check( 'not for other posts', $planned( wp_insert_post( [ 'post_title' => 'c', 'post_content' => 'c', 'post_status' => 'publish' ] ) ), false );
+		update_option( 'rank_math_modules', [ 'instant-indexing' ] );
+		check( 'not when Rank Math does it', $planned( article( 'in000000003', 'd' ) ), false );
+		delete_option( 'rank_math_modules' );
+		$id = article( 'in000000004', 'e' );
+		check( 'planned after publishing', (bool) $planned( $id ), true );
+
+		$key = Index_Now::key();
+		file_put_contents( ABSPATH . '.htaccess', "FallbackResource /index.php\n" );
+		$file = wp_remote_get( "http://localhost/{$key}.txt" );
+		check( 'the key file is served', [ wp_remote_retrieve_response_code( $file ), wp_remote_retrieve_body( $file ) ], [ 200, $key ] );
+		check( 'another key is not', wp_remote_retrieve_response_code( wp_remote_get( 'http://localhost/' . str_repeat( 'a', 32 ) . '.txt' ) ), 404 );
+
+		$sent = [];
+		$code = 202;
+		fake_http( static function ( string $url, array $args ) use ( &$sent, &$code ): array {
+			$sent[] = [ $url, json_decode( $args['body'], true ) ];
+			return [ $code ];
+		} );
+		do_action( Index_Now::HOOK, $id );
+		check( 'sends the URL', $sent, [ [ 'https://api.indexnow.org/indexnow', [ 'host' => 'localhost', 'key' => $key, 'keyLocation' => "http://localhost/{$key}.txt", 'urlList' => [ get_permalink( $id ) ] ] ] ] );
+		$code = 429;
+		do_action( Index_Now::HOOK, $id );
+		check( 'a rate limit is tried again', (bool) $planned( $id, 2 ), true );
+		do_action( Index_Now::HOOK, $id, 3 );
+		check( 'but not forever', $planned( $id, 4 ), false );
+		$code = 403;
+		do_action( Index_Now::HOOK, $id, 5 );
+		check( 'a rejected key is in the log', (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . Db::table( 'logs' ) . " WHERE event = 'indexnow_failed' AND message LIKE '%HTTP 403%'" ), 1 );
+		wp_trash_post( $id );
+		$sent = [];
+		do_action( Index_Now::HOOK, $id );
+		Settings::save( [ 'indexnow' => 0 ] + Settings::all() );
+		check( 'nothing is sent for a trashed article', $sent, [] );
+		check( 'nothing is planned when off', $planned( article( 'in000000005', 'f' ) ), false );
+		update_option( 'permalink_structure', '' );
 		break;
 
 	case 'emails':

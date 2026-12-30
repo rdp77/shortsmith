@@ -503,7 +503,7 @@ class Pipeline {
 			// STEP 3: quality gate (length, headings, FAQ, SEO), then publish. Failing the gate = draft, not an error.
 			Progress::merge( [ 'message' => "[3/3] Quality gate and publishing: {$label}" ] );
 			$step = 'quality_gate';
-			$soft = $this->problems( $articles, $min, (string) $row['title'], $ai );
+			$soft = $this->problems( $articles, $min, $row, $ai );
 
 			// 4. Duplicate detection layer (c).
 			$step  = 'duplicate_check';
@@ -725,7 +725,7 @@ class Pipeline {
 			'usage'   => $usage,
 			'model'   => $res['model'],
 			'rewrote' => false,
-			'done'    => ! $this->problems( $parsed, $min, (string) $row['title'] ),
+			'done'    => ! $this->problems( $parsed, $min, $row ),
 		];
 	}
 
@@ -737,14 +737,14 @@ class Pipeline {
 	 */
 	private function revise( Provider $provider, array $row, string $transcript, int $min, string $lang, ?array $source, array $draft ): array {
 		$draft['done'] = true;
-		$issues        = $this->problems( [ $lang => $draft['article'] ], $min, (string) $row['title'] );
-		$feedback = 'Draf sebelumnya bermasalah: ' . implode( '; ', $issues ) . ".\nPerbaiki draf di bawah, jangan mulai dari nol: isi minimal {$min} kata (kembangkan bagian yang tipis sesuai aturan 1b, tambah bagian <h2> bila perlu), paragraf pembuka tanpa heading dengan focus keyword di kalimat pertama, focus keyword persis di judul, 4-6 bagian <h2>, <h3> hanya di dalam <h2>, FAQ 3-5 item, tanpa mengarang fakta spesifik.\n<draft>\n" . wp_json_encode( [ $lang => $draft['article'] ], JSON_UNESCAPED_UNICODE ) . "\n</draft>";
+		$issues        = $this->problems( [ $lang => $draft['article'] ], $min, $row );
+		$feedback = 'Draf sebelumnya bermasalah: ' . implode( '; ', $issues ) . ".\nPerbaiki draf di bawah, jangan mulai dari nol: isi minimal {$min} kata (kembangkan bagian yang tipis sesuai aturan 1b, tambah bagian <h2> bila perlu), paragraf pembuka tanpa heading dengan focus keyword di kalimat pertama, focus keyword persis di judul (ganti dengan frasa lain bila sudah dipakai artikel lain), 4-6 bagian <h2>, <h3> hanya di dalam <h2>, FAQ 3-5 item, tanpa mengarang fakta spesifik.\n<draft>\n" . wp_json_encode( [ $lang => $draft['article'] ], JSON_UNESCAPED_UNICODE ) . "\n</draft>";
 		try {
 			$res    = $provider->generate( $row, $transcript, $feedback, [ 'langs' => [ $lang ], 'source' => $source ] );
 			$parsed = $this->parse_output( $res, [ $lang ], $row );
 			$draft['usage']['in']  += $res['usage']['in'];
 			$draft['usage']['out'] += $res['usage']['out'];
-			if ( count( $this->problems( $parsed, $min, (string) $row['title'] ) ) <= count( $issues ) ) {
+			if ( count( $this->problems( $parsed, $min, $row ) ) <= count( $issues ) ) {
 				$draft = [ 'article' => $parsed[ $lang ], 'model' => $res['model'], 'rewrote' => true ] + $draft;
 			}
 		} catch ( \Throwable $e ) {
@@ -764,10 +764,11 @@ class Pipeline {
 	}
 
 	/** @return string[] all quality gate problems across all languages. $ai false = FAQ, structure, keyword, and original title not required. */
-	private function problems( array $parsed, int $min, string $source_title, bool $ai = true ): array {
+	private function problems( array $parsed, int $min, array $row, bool $ai = true ): array {
 		$all = [];
 		foreach ( $parsed as $lang => $art ) {
-			$all = array_merge( $all, Quality_Gate::check( $art, (string) $lang, $min, $ai, $source_title ) );
+			$used = $ai ? Keywords::used( (string) $lang, (string) $row['video_id'] ) : [];
+			$all  = array_merge( $all, Quality_Gate::check( $art, (string) $lang, $min, $ai, (string) $row['title'], $used ) );
 		}
 		return $all;
 	}
@@ -873,7 +874,7 @@ class Pipeline {
 			[ $articles, $usage, $model, , $failed ] = $this->write( $provider, $row, $transcript, $min, $missing, $source );
 
 			$step = 'quality_gate';
-			$soft = $this->problems( $articles, $min, (string) $row['title'] );
+			$soft = $this->problems( $articles, $min, $row );
 
 			$step = 'publish';
 			$res  = $this->publisher->publish_missing( $row, $articles, $posts, (bool) $soft, (int) $posts[ $source['lang'] ] );
@@ -994,7 +995,7 @@ class Pipeline {
 			$good = [];
 			$soft = [];
 			foreach ( $articles as $lang => $art ) {
-				$issues = Quality_Gate::check( $art, (string) $lang, $min, true, (string) $row['title'] );
+				$issues = $this->problems( [ $lang => $art ], $min, $row );
 				if ( $issues ) {
 					$soft = array_merge( $soft, $issues );
 				} else {

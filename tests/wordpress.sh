@@ -36,7 +36,7 @@ docker cp tests/wordpress.php "$id-wp:/tmp/wordpress.php" >/dev/null
 for step in install activate legacy migrated; do
 	docker exec "$id-wp" php /tmp/wordpress.php "$step"
 done
-for step in new-salt uploads unseen rate-limit language-retry ajax-wait hreflang emails tracker; do
+for step in new-salt uploads unseen rate-limit language-retry ajax-wait hreflang keywords auto-links indexnow emails tracker; do
 	docker exec -e WORDPRESS_AUTH_KEY=new -e WORDPRESS_AUTH_SALT=new "$id-wp" php /tmp/wordpress.php "$step"
 done
 for step in fatal-job fatal-memory; do

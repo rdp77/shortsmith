@@ -12,6 +12,9 @@ class Plugin {
 		Post_Sync::boot();
 		Seo::boot();
 		Embed::boot();
+		Keywords::boot();
+		Auto_Links::boot();
+		Index_Now::boot();
 		Featured_Image::boot();
 
 		if ( is_admin() ) {

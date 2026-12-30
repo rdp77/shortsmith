@@ -57,6 +57,10 @@ Set the **heartbeat URL** to an external monitor (e.g. an UptimeRobot heartbeat)
 - **Settings > Schedule and publishing > Replace old thumbnails** gives existing articles a card. Images you chose yourself are never changed, and the old files stay in the media library.
 - With title cards on, Polylang does not synchronize the featured image between translations of these articles. Set your own image on each language separately.
 
+## IndexNow
+
+New and updated articles are sent to [IndexNow](https://www.indexnow.org/) (Bing, Yandex, and others, not Google) about a minute after publishing. The plugin answers the key file URL itself, so no file is written to the site root. It needs permalinks other than Plain. Turn it off under **Settings > Schedule and publishing** when another plugin already does this; Rank Math and Yoast Premium are detected automatically.
+
 ## Polylang
 
 - Language codes in the settings (default `id` and `en`) are matched to Polylang languages by slug or locale. If the language does not exist in Polylang yet, the video is marked `failed` and an email is sent **before** any post is created.
@@ -73,11 +77,12 @@ AI mode (prompt 3.1) produces, per language:
 - **Length:** at least the minimum from the settings (default 600 words, never below 300). Shorts transcripts are short, so the AI may **expand the topic** with accurate general knowledge (definitions, background, steps, pitfalls, examples) that stays on the video's topic. Inventing specific numbers, prices, versions, quotes, or claims about what the video said is forbidden. The video description and tags (YouTube Data API) are sent as extra context.
 - **Categories and tags:** the AI gets the names already on the site (the 100 most used categories and 200 most used tags) and picks from them. The plugin then compares its answer with every term, ignoring case, accents, punctuation, and word order. An article gets at most 3 categories and 5 tags (default tags included), of which at most 1 category and 2 tags are new. Versions stay in tags but not in categories: "PHP 7" and "PHP 8" are two tags in the category "PHP". When no category fits, and in no-AI mode, the default category from the settings is used. The video list shows both per article.
 - **Internal links:** up to 3 published Shortsmith articles in the same language, preferring shared tags.
+- **Links inside the text (optional, off by default):** where an article contains the focus keyword of another published article in the same language, it links there, up to 3 times. Headings, code, and the FAQ are skipped. The links are added when the page is shown and are not stored.
 - **Schema:** FAQPage and VideoObject (upload date and duration from the video), injected into Yoast / Rank Math when active, and `hreflang` with `x-default` when Polylang is not used.
 
 Emoji and hashtags are removed from every article title, in AI and no-AI mode.
 
-The quality gate checks length (languages without spaces such as zh, ja, th are converted to words), the heading hierarchy, focus keyword placement in the title and opening, that the title is not a near copy of the video title, FAQ count, meta description, and the article language (stopwords for id/en, script for ar/zh/ja/ko/th/ru/hi, an English check for other Latin-script languages). If anything fails, the AI revises its own draft once before the article is either published or saved as a draft. When the gate is wrong, **Publish now** or **Schedule** (next free slot) in the video list releases the draft.
+The quality gate checks length (languages without spaces such as zh, ja, th are converted to words), the heading hierarchy, focus keyword placement in the title and opening, that no other article in the same language uses that keyword, that the title is not a near copy of the video title, FAQ count, meta description, and the article language (stopwords for id/en, script for ar/zh/ja/ko/th/ru/hi, an English check for other Latin-script languages). If anything fails, the AI revises its own draft once before the article is either published or saved as a draft. When the gate is wrong, **Publish now** or **Schedule** (next free slot) in the video list releases the draft.
 
 Each language is a separate AI call: the first language (the transcript's language, if it is a target) is written from the transcript, the others are adaptations of it. A long article in many languages can no longer be cut off, and a failed extra language does not stop the video: it is published with the languages that succeeded, and the rest can be completed with **Create missing languages**.
 

@@ -6,6 +6,9 @@ use Shortsmith\Terms;
 function remove_accents( $s ) {
 	return $s;
 }
+function delete_transient( $key ) {
+	return true;
+}
 
 // ---- Terms::find and Terms::pick
 $site = [ 1 => 'Java', 2 => 'Tips Laravel', 3 => 'NodeJS', 4 => 'PHP', 5 => 'C', 6 => 'R&amp;D', 7 => 'PHP 7' ];

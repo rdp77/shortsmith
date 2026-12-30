@@ -55,11 +55,13 @@ class Provider_Openai implements Provider {
 	public function generate( array $video, string $transcript, string $feedback = '', array $opts = [] ): array {
 		$langs  = $opts['langs'] ?? [ 'id', 'en' ];
 		$source = $opts['source'] ?? null;
+		$lang   = (string) reset( $langs );
+		$site   = Terms::for_prompt( $lang ) + [ 'keywords' => array_slice( Keywords::used( $lang, (string) ( $video['video_id'] ?? '' ) ), 0, Keywords::PROMPT ) ];
 		$body   = [
 			'temperature' => 0.5,
 			'messages'    => [
 				[ 'role' => 'system', 'content' => Prompt::system( $langs, null !== $source ) ],
-				[ 'role' => 'user', 'content' => Prompt::user( $video, $transcript, $feedback, $source, $langs, Terms::for_prompt( (string) reset( $langs ) ) ) ],
+				[ 'role' => 'user', 'content' => Prompt::user( $video, $transcript, $feedback, $source, $langs, $site ) ],
 			],
 		];
 

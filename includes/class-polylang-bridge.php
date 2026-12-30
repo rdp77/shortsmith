@@ -159,6 +159,7 @@ class Polylang_Bridge {
 		foreach ( $posts as $pid ) {
 			update_post_meta( (int) $pid, '_shortsmith_alts', wp_json_encode( $link ) );
 		}
+		Keywords::forget();
 		$err   = self::link( $link );
 		$out[] = 'Translation links: ' . ( $err ?: 'OK' );
 		return $out;

@@ -102,6 +102,16 @@ class Languages {
 	}
 
 	/**
+	 * Language code stored with an article: the Polylang slug, or the configured code without Polylang.
+	 *
+	 * @throws Config_Error When the language does not exist in Polylang.
+	 */
+	public static function site_code( string $iso ): string {
+		$code = self::configured_code( $iso );
+		return Polylang_Bridge::active() ? Polylang_Bridge::map( [ $iso => [ $code, $iso ] ] )[ $iso ] : $code;
+	}
+
+	/**
 	 * Fixed text that appears inside published articles, per language. Unknown languages fall back to English.
 	 * note: %s = link to the video (its text is the "video" label).
 	 */
