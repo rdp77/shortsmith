@@ -1,7 +1,7 @@
 <?php
 /** One step of tests/wordpress.sh, run inside the WordPress container. Exits with 1 when a check fails. */
 
-use Shortsmith\{Admin, Db, Duplicate_Detector, Languages, Migrator, Pipeline, Scheduler, Seo, Settings};
+use Shortsmith\{Admin, Db, Error_Tracker, Lock, Logger, Duplicate_Detector, Languages, Migrator, Pipeline, Scheduler, Seo, Settings};
 
 $step = $argv[1];
 if ( 'install' === $step ) {
@@ -210,6 +210,96 @@ switch ( $step ) {
 		check( 'no x-default for one published language', str_contains( $head(), 'x-default' ), false );
 		wp_publish_post( $ids['en'] );
 		check( 'x-default for two published languages', str_contains( $head(), 'x-default' ), true );
+		break;
+
+	case 'emails':
+		$mails = [];
+		add_filter( 'pre_wp_mail', static function ( $pre, $mail ) use ( &$mails ) {
+			$mails[] = $mail['subject'];
+			return true;
+		}, 10, 2 );
+		$key = Logger::exception_context( new RuntimeException( 'x', 401 ) );
+		Logger::warning( 'run_summary', 'Run summary' );
+		Logger::error( 'process_failed', 'HTTP 503 from a.com: x', 'v1', Logger::exception_context( new RuntimeException( 'x', 503 ) ) );
+		check( 'no email for a summary or a retried failure', $mails, [] );
+		Logger::warning( 'language_failed', 'HTTP 401 from a.com: x', 'v1', $key );
+		Logger::error( 'process_failed', 'HTTP 401 from a.com: x', 'v2', $key );
+		check( 'one email for a rejected key', $mails, [ '[Shortsmith] Action needed: language_failed' ] );
+
+		$wpdb->insert( Db::table( 'videos' ), [ 'video_id' => 'stuck000001', 'title' => 'S', 'status' => 'processing', 'attempts' => 3 ] );
+		$recover = new ReflectionMethod( Pipeline::class, 'recover_stuck' );
+		$recover->invoke( new Pipeline() );
+		check( 'a stuck video without attempts left fails', $wpdb->get_var( 'SELECT status FROM ' . Db::table( 'videos' ) . " WHERE video_id = 'stuck000001'" ), 'failed' );
+		check( 'and is emailed', count( $mails ), 2 );
+		$wpdb->update( Db::table( 'videos' ), [ 'status' => 'processing', 'attempts' => 1 ], [ 'video_id' => 'stuck000001' ] );
+		$recover->invoke( new Pipeline() );
+		check( 'one with attempts left waits', $wpdb->get_var( 'SELECT status FROM ' . Db::table( 'videos' ) . " WHERE video_id = 'stuck000001'" ), 'pending' );
+		check( 'without an email', count( $mails ), 2 );
+		$wpdb->delete( Db::table( 'videos' ), [ 'video_id' => 'stuck000001' ] );
+		break;
+
+	case 'tracker':
+		$sent   = [];
+		$status = [ 200, [] ];
+		fake_http( static function ( string $url, array $args ) use ( &$sent, &$status ): array {
+			$sent[] = [ $url, $args ];
+			return $status;
+		} );
+		$bug = static fn( string $event ) => Logger::error( $event, 'Broke with key yt-secret-key', 'v1', Logger::exception_context( new LogicException( 'x' ) ) );
+		$bug( 'off' );
+		check( 'nothing is sent while the switch is off', $sent, [] );
+
+		Settings::save( [ 'youtube_api_key' => 'yt-secret-key', 'sentry_enabled' => 1, 'sentry_dsn' => 'https://abc@sentry.test/7' ] + Settings::all() );
+		$bug( 'bug' );
+		$bug( 'bug' );
+		check( 'the same bug is sent once', count( $sent ), 1 );
+		check( 'to the endpoint of the DSN', $sent[0][0], 'https://sentry.test/api/7/envelope/' );
+		$lines = explode( "\n", trim( $sent[0][1]['body'] ) );
+		$event = json_decode( $lines[2], true );
+		check( 'envelope length', json_decode( $lines[1], true )['length'], strlen( $lines[2] ) );
+		check( 'keys are masked', $event['exception']['values'][0]['value'], 'Broke with key ***' );
+		check( 'the event has a stack trace', count( $event['exception']['values'][0]['stacktrace']['frames'] ) > 0, true );
+		check( 'test event works', Error_Tracker::send_test(), '' );
+
+		$status = [ 429, [], [ 'retry-after' => '120' ] ];
+		$bug( 'limited' );
+		$count = count( $sent );
+		$bug( 'after-limit' );
+		check( 'sending pauses after a rate limit', count( $sent ), $count );
+		check( 'for as long as asked', abs( (int) get_option( '_transient_timeout_' . Error_Tracker::PAUSE ) - time() - 120 ) <= 2, true );
+		delete_transient( Error_Tracker::PAUSE );
+		$status = [ 200, [] ];
+		$bug( 'limited' );
+		check( 'an event that was not delivered can be sent later', count( $sent ), $count + 1 );
+		break;
+
+	case 'fatal-job': // An uncaught error outside the plugin files, while a job runs.
+	case 'fatal-memory':
+		fake_http( static function ( string $url, array $args ): array {
+			update_option( 'test_sent', $args['body'], false );
+			return [ 200, [] ];
+		} );
+		delete_option( 'test_sent' );
+		Lock::acquire();
+		if ( 'fatal-job' === $step ) {
+			( static function ( string $secret ): void {
+				throw new LogicException( 'boom' );
+			} )( 'TOPSECRET' );
+		}
+		ini_set( 'memory_limit', '64M' );
+		for ( $hog = []; ; ) {
+			$hog[] = str_repeat( 'x', 1000 );
+		}
+
+	case 'fatal-job-check':
+	case 'fatal-memory-check':
+		Lock::release();
+		$body = (string) get_option( 'test_sent' );
+		$log  = (string) $wpdb->get_var( 'SELECT message FROM ' . Db::table( 'logs' ) . " WHERE event = 'php_fatal' ORDER BY id DESC LIMIT 1" );
+		$text = 'fatal-job-check' === $step ? 'boom' : 'Allowed memory size';
+		check( "{$step}: logged", str_contains( $log, $text ), true );
+		check( "{$step}: sent", str_contains( $body, $text ) && str_contains( $body, '"level":"fatal"' ), true );
+		check( "{$step}: no arguments", str_contains( $body, 'TOPSECRET' ), false );
 		break;
 
 	case 'deactivate':

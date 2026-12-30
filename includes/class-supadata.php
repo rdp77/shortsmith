@@ -15,7 +15,7 @@ class Supadata {
 	/** @return array{text:string,lang:string,words:int} */
 	public static function fetch( string $video_id, string $api_key, string $mode = 'auto', string $lang = '' ): array {
 		if ( '' === $api_key ) {
-			throw new \RuntimeException( 'The Supadata API key is not set.' );
+			throw new Config_Error( 'The Supadata API key is not set.' );
 		}
 		if ( ! in_array( $mode, [ 'native', 'auto', 'generate' ], true ) ) {
 			$mode = 'auto';
@@ -51,7 +51,7 @@ class Supadata {
 				throw new \RuntimeException( 'Supadata: job failed. ' . self::error_text( $d ) );
 			}
 		}
-		throw new \RuntimeException( 'Supadata: job not finished after ' . self::POLL_MAX_SECONDS . ' seconds.' );
+		throw new Temporary_Error( 'Supadata: job not finished after ' . self::POLL_MAX_SECONDS . ' seconds.' );
 	}
 
 	/**

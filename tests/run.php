@@ -6,6 +6,8 @@
 
 define( 'ABSPATH', __DIR__ . '/' );
 define( 'SHORTSMITH_DIR', dirname( __DIR__ ) . '/' );
+define( 'HOUR_IN_SECONDS', 3600 );
+define( 'DAY_IN_SECONDS', 86400 );
 require SHORTSMITH_DIR . 'includes/autoload.php';
 
 // Minimal options stub (no WordPress): every value = default until a test sets it.
@@ -474,6 +476,8 @@ t( 'missing keys: default setup', $labels( [ 'channel_id' => '@a' ] ), [ 'YouTub
 t( 'missing keys: only what the settings use', $labels( [ 'channel_id' => '@a', 'enabled' => 0, 'ai_enabled' => 0, 'youtube_api_key' => 'x' ] ), [] );
 t( 'missing keys: other provider and SMTP', $labels( [ 'channel_id' => '@a', 'youtube_api_key' => 'x', 'supadata_api_key' => 'x', 'provider' => 'openai', 'smtp_enabled' => 1, 'smtp_user' => 'u' ] ), [ 'OpenAI-compatible: API key', 'SMTP password' ] );
 Settings::override( [] );
+
+require __DIR__ . '/errors.php';
 
 // ---- Seo::x_default
 t( 'hreflang: no x-default for one language', Shortsmith\Seo::x_default( [ 'id' => 'https://a/1' ] ), '' );

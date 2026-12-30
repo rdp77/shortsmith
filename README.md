@@ -97,7 +97,7 @@ flowchart TD
 
     QU --> T["1. Fetch transcript via Supadata<br/>(stored in DB once per video)"]
     T --> TC{"Transcript needed<br/>but missing?"}
-    TC -- Yes --> NT["Status: needs_transcript + email"]
+    TC -- Yes --> NT["Status: needs_transcript"]
     TC -- No --> G{"AI enabled?"}
 
     G -- Yes --> AI["2. AI writes the first language from the transcript,<br/>then one call per other language"]
@@ -109,25 +109,25 @@ flowchart TD
     PL --> QG
 
     QG{"3. Quality gate<br/>length, hierarchy, keyword, FAQ, language"} --> DUP{"Similar to an<br/>existing post?"}
-    DUP -- Yes --> DU["Status: duplicate + email"]
+    DUP -- Yes --> DU["Status: duplicate"]
     DUP -- No --> DRY{"Dry-run?"}
     DRY -- Yes --> DR["Status: dryrun (nothing published)"]
     DRY -- No --> LANG{"All languages exist<br/>in Polylang?"}
     LANG -- No --> FL["Status: failed + email<br/>(no post created)"]
     LANG -- Yes --> GATE{"Passed quality gate?"}
-    GATE -- No --> DRF["Save as draft + email"]
+    GATE -- No --> DRF["Save as draft"]
     GATE -- Yes --> PUB["Publish or schedule<br/>(publish mode, daily limit, publish delay)"]
     PUB --> LNK["Set language, categories, tags, title card<br/>link Polylang translations"]
     DRF --> LNK
 
     LNK --> W["After the queue: check published videos"]
     W --> WC{"Deleted, private,<br/>or title changed?"}
-    WC -- Yes --> WE["Flag in log + email"]
+    WC -- Yes --> WE["Flag in log"]
     WC -- No --> END["Summary + heartbeat ping"]
     WE --> END
 ```
 
-Any unexpected error marks the video `failed` and sends an email; it is retried on the next run (up to 3 attempts; HTTP 429 rate limits do not use up an attempt and are tried again after about 6 hours, up to 4 times). A separate cleanup cron runs daily.
+Any unexpected error marks the video `failed`; it is retried on the next run (up to 3 attempts; HTTP 429 rate limits do not use up an attempt and are tried again after about 6 hours, up to 4 times). An email is sent when no retry is left. A separate cleanup cron runs daily.
 
 **Job queue.** Heavy work (creating, completing, and refreshing articles, dry-runs, the weekly run) waits in the `shortsmith_jobs` table and runs one job at a time; the Job card lists waiting jobs and can cancel them. **Fetch YouTube data** runs directly, or waits when a job is running. Quick actions (marking Shorts, pulling to draft, transcripts, Polylang repair) always run immediately. A job stays in the table until it is finished. When its PHP process dies, it continues automatically after about 10 minutes and keeps the languages that were already written; after 4 deaths at the same point it is removed and reported in the Log.
 
@@ -139,9 +139,23 @@ Long jobs are split: after 60 seconds of work in one web request, the rest conti
 2. New videos are checked for duration; only Shorts (≤ 180 seconds) continue.
 3. The transcript is fetched via Supadata and stored (required before the next step).
 4. The AI writes one article JSON per target language (or, when AI is disabled, the transcript becomes the article directly).
-5. Quality gate. Pass: published (or scheduled per the daily limit). Fail: draft + email.
-6. Already published videos are checked: deleted/private/title changes are flagged in the log + email.
-7. Every error is emailed immediately. A cleanup cron runs daily.
+5. Quality gate. Pass: published (or scheduled per the daily limit). Fail: draft.
+6. Already published videos are checked: deleted/private/title changes are flagged in the log.
+7. Everything is logged; only problems you have to act on are emailed (see below). A cleanup cron runs daily.
+
+## Emails and error tracking
+
+**Email** is sent only when you have to act, at most once per 24 hours for the same problem:
+
+- a channel or API key is missing or rejected, or its quota or credit is used up
+- a run crashed, or a job was removed because PHP died repeatedly
+- a video failed and no retry is left
+- the monthly AI token budget is reached
+- articles were created but the Polylang integration has problems
+
+Drafts, similar articles, missing transcripts, failed languages, and changed videos are only in the Log and on the Videos page.
+
+**Sentry (optional).** Turn on **Send plugin errors to Sentry** in Settings > Notifications and enter the DSN of a Sentry project or a compatible service. It receives crashes, PHP fatal errors of this plugin, unexpected failures, and invalid AI output. Rate limits, network errors, and rejected keys are not sent. An event holds the error message, code location, stack trace without arguments, video ID, site domain, and versions. API keys are masked. Transcripts and AI output are not attached, but an error message can quote a short part of a response. A process killed by the server itself cannot be reported.
 
 ## AI providers
 

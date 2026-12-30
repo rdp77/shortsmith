@@ -26,7 +26,7 @@ class Provider_Openai implements Provider {
 	public function models(): array {
 		$c = self::config();
 		if ( '' === $c['key'] || '' === $c['base'] ) {
-			throw new \RuntimeException( 'The base URL or API key is not set.' );
+			throw new Config_Error( 'The base URL or API key is not set.' );
 		}
 		$res = Http::json( 'GET', $c['base'] . '/models', [ 'Authorization' => 'Bearer ' . $c['key'] ], null, 30, 1, [ $c['key'] ] );
 		$ids = [];
@@ -91,10 +91,10 @@ class Provider_Openai implements Provider {
 	private function request( array $body, int $timeout, int $attempts ): array {
 		[ 'base' => $base, 'key' => $key, 'model' => $model ] = self::config();
 		if ( '' === $key || '' === $base ) {
-			throw new \RuntimeException( 'The base URL or API key is not set.' );
+			throw new Config_Error( 'The base URL or API key is not set.' );
 		}
 		if ( '' === $model ) {
-			throw new \RuntimeException( 'The model name is not set.' );
+			throw new Config_Error( 'The model name is not set.' );
 		}
 
 		$res = Http::json(

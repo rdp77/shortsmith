@@ -11,6 +11,9 @@ class Pipeline {
 	/** Starts of one job without any progress in between. A video is given up after 3, so the rest of a general run still gets its turn. */
 	const MAX_STARTS = 4;
 
+	/** Tries of one video before it waits for the admin. */
+	const MAX_ATTEMPTS = 3;
+
 	/** Same idea for fetch(), which answers the browser directly, so it must stay below common 60 second proxy limits. */
 	const FETCH_BUDGET = 25;
 
@@ -200,7 +203,7 @@ class Pipeline {
 		if ( $this->starts <= self::MAX_STARTS ) {
 			return true;
 		}
-		Notifier::error( 'job_given_up', 'The job "' . Jobs::label( $job ) . '" was removed from the queue: its PHP process died ' . self::MAX_STARTS . ' times at the same point. Check the PHP error_log of the server for the cause, then start the job again.', [], (string) $job['video_id'] );
+		Logger::error( 'job_given_up', 'The job "' . Jobs::label( $job ) . '" was removed from the queue: its PHP process died ' . self::MAX_STARTS . ' times at the same point. Check the PHP error_log of the server for the cause, then start the job again.', (string) $job['video_id'] );
 		return false;
 	}
 
@@ -231,7 +234,7 @@ class Pipeline {
 		} catch ( \Throwable $e ) {
 			$this->paused = false;
 			$label = [ 'fetch' => 'Fetching YouTube data', 'complete' => 'Completing languages', 'refresh' => 'Updating articles' ][ $kind ] ?? 'Run';
-			Notifier::error( "{$kind}_crashed", "{$label} stopped because of an unexpected error: " . $e->getMessage(), Logger::exception_context( $e, [ 'stats' => $stats ] ), $only );
+			Logger::error( "{$kind}_crashed", "{$label} stopped because of an unexpected error: " . $e->getMessage(), $only, Logger::exception_context( $e, [ 'stats' => $stats ] ) );
 		} finally {
 			// All before the release: "running" without a lock means the process died, and another worker must not see a finished job.
 			if ( $this->started ) {
@@ -254,12 +257,13 @@ class Pipeline {
 	private function recover_stuck(): void {
 		global $wpdb;
 		$t   = Db::table( 'videos' );
-		$ids = (array) $wpdb->get_col( "SELECT video_id FROM {$t} WHERE status = 'processing'" ); // phpcs:ignore WordPress.DB.PreparedSQL
-		if ( ! $ids ) {
+		$rows = (array) $wpdb->get_results( "SELECT video_id, attempts FROM {$t} WHERE status = 'processing'", ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
+		if ( ! $rows ) {
 			return;
 		}
-		$wpdb->query( $wpdb->prepare( "UPDATE {$t} SET status = IF( attempts < 3, 'pending', 'failed' ), error = %s, updated_at = %s WHERE status = 'processing'", 'The previous process stopped halfway (timeout or PHP fatal error). It is retried automatically, up to 3 times.', Db::now() ) ); // phpcs:ignore WordPress.DB.PreparedSQL
-		Notifier::error( 'stuck_recovered', count( $ids ) . ' videos were stuck in the processing status because the previous run died. They are retried automatically, up to 3 times. Check the PHP error_log of the server for the cause.', [ 'video_ids' => $ids ] );
+		$wpdb->query( $wpdb->prepare( "UPDATE {$t} SET status = IF( attempts < %d, 'pending', 'failed' ), error = %s, updated_at = %s WHERE status = 'processing'", self::MAX_ATTEMPTS, 'The previous process stopped halfway (timeout or PHP fatal error). It is retried automatically, up to 3 times.', Db::now() ) ); // phpcs:ignore WordPress.DB.PreparedSQL
+		$given_up = array_filter( $rows, static fn( $r ) => (int) $r['attempts'] >= self::MAX_ATTEMPTS );
+		Logger::error( 'stuck_recovered', count( $rows ) . ' videos were stuck in the processing status because the previous run died. They are retried automatically, up to 3 times. Check the PHP error_log of the server for the cause.', '', [ 'video_ids' => array_column( $rows, 'video_id' ), 'action_needed' => (bool) $given_up ] );
 	}
 
 	/**
@@ -276,7 +280,7 @@ class Pipeline {
 
 		$channels = Youtube::channels();
 		if ( ! $channels || '' === $s['youtube_api_key'] ) {
-			Notifier::error( 'config_missing', 'The channel or YouTube API key is not set in the settings.' );
+			Logger::error( 'config_missing', 'The channel or YouTube API key is not set in the settings.' );
 			return false;
 		}
 
@@ -287,7 +291,7 @@ class Pipeline {
 				$feed += array_column( Youtube::fetch_channel( $channel, (string) $s['youtube_api_key'] ), null, 'video_id' );
 			} catch ( \Throwable $e ) {
 				$stats['failed_channels'] = ++$failed; // One broken channel must not stop the others.
-				Notifier::error( 'feed_failed', "Could not fetch the video list of channel {$channel}: " . $e->getMessage(), Logger::exception_context( $e, [ 'channel' => $channel ] ) );
+				Logger::error( 'feed_failed', "Could not fetch the video list of channel {$channel}: " . $e->getMessage(), '', Logger::exception_context( $e, [ 'channel' => $channel ] ) );
 			}
 		}
 		if ( count( $channels ) === $failed ) {
@@ -314,7 +318,7 @@ class Pipeline {
 				try {
 					$details = Youtube::fetch_details( $ids, (string) $s['youtube_api_key'] );
 				} catch ( \Throwable $e ) {
-					Notifier::error( 'youtube_api_failed', 'YouTube Data API failed: ' . $e->getMessage(), Logger::exception_context( $e, [ 'video_ids' => $ids ] ) );
+					Logger::error( 'youtube_api_failed', 'YouTube Data API failed: ' . $e->getMessage(), '', Logger::exception_context( $e, [ 'video_ids' => $ids ] ) );
 					return false;
 				}
 			}
@@ -402,7 +406,7 @@ class Pipeline {
 		$limit = $limit > 0 ? $limit : max( 1, (int) Settings::get( 'max_videos_per_run' ) );
 		$retry = '' !== $since ? $wpdb->prepare( ' AND updated_at < %s', $since ) : '';
 		return (array) $wpdb->get_results(
-			$wpdb->prepare( "SELECT * FROM {$t} WHERE status = 'pending' OR ( status = 'failed' AND attempts < 3{$retry} ) ORDER BY published_at ASC, id ASC LIMIT %d", $limit ), // phpcs:ignore WordPress.DB.PreparedSQL
+			$wpdb->prepare( "SELECT * FROM {$t} WHERE status = 'pending' OR ( status = 'failed' AND attempts < " . self::MAX_ATTEMPTS . "{$retry} ) ORDER BY published_at ASC, id ASC LIMIT %d", $limit ), // phpcs:ignore WordPress.DB.PreparedSQL
 			ARRAY_A
 		);
 	}
@@ -462,7 +466,7 @@ class Pipeline {
 			if ( '' === $transcript['text'] ) {
 				$this->update( $id, [ 'status' => 'needs_transcript', 'attempts' => (int) $row['attempts'] ] );
 				$why = '' !== $transcript_e ? $transcript_e : 'the Supadata API key is not set';
-				Notifier::notice( 'needs_transcript', "A transcript is required before an article can be created, but there is none yet ({$why}). Fix the Supadata settings or paste a transcript on the Videos page, then process the video again.", [ 'title' => $row['title'] ], $vid );
+				Logger::warning( 'needs_transcript', "A transcript is required before an article can be created, but there is none yet ({$why}). Fix the Supadata settings or paste a transcript on the Videos page, then process the video again.", $vid, [ 'title' => $row['title'], 'action_needed' => '' === $transcript_e && Settings::get( 'enabled' ) ] );
 				return 'needs_transcript';
 			}
 
@@ -507,7 +511,7 @@ class Pipeline {
 			$dupe  = $this->dups->similar_post( $first['title'], $first['slug'] );
 			if ( $dupe > 0 ) {
 				$this->update( $id, [ 'status' => 'duplicate', 'error' => "Similar to post #{$dupe}." ] );
-				Notifier::notice( 'duplicate_content', "The generated article is similar to post #{$dupe}, so it was not published.", [], $vid );
+				Logger::warning( 'duplicate_content', "The generated article is similar to post #{$dupe}, so it was not published.", $vid );
 				return 'duplicate';
 			}
 
@@ -541,12 +545,12 @@ class Pipeline {
 
 			$summary = implode( ', ', array_map( fn( $l, $p ) => strtoupper( $l ) . " #{$p}", array_keys( $res['posts'] ), $res['posts'] ) );
 			if ( $soft ) {
-				Notifier::notice( 'quality_gate', 'The article failed the quality gate and was saved as a draft: ' . implode( '; ', $soft ), [ 'posts' => $res['posts'] ], $vid );
+				Logger::warning( 'quality_gate', 'The article failed the quality gate and was saved as a draft: ' . implode( '; ', $soft ), $vid, [ 'posts' => $res['posts'] ] );
 			} else {
 				Logger::info( 'article_' . $res['status'], "Article {$res['status']}" . ( $ai ? '' : ' (without AI)' ) . ": {$summary}.", $vid );
 			}
 			if ( $missing_note ) {
-				Notifier::notice( 'languages_failed', $missing_note[0], [ 'posts' => $res['posts'] ], $vid );
+				Logger::warning( 'languages_failed', $missing_note[0], $vid, [ 'posts' => $res['posts'] ] );
 			}
 			return $res['status'];
 		} catch ( Paused $e ) {
@@ -559,11 +563,11 @@ class Pipeline {
 			$attempts = (int) $row['attempts'] + ( $limited ? 0 : 1 );
 			$retry    = $limited && ! $dry && Scheduler::retry_later( $vid ) ? ' It is tried again in about ' . Scheduler::RETRY_HOURS . ' hours.' : '';
 			$this->update( $id, [ 'status' => 'failed', 'attempts' => $attempts, 'error' => mb_substr( "[{$step}] " . $e->getMessage(), 0, 500 ) ] );
-			Notifier::error(
+			Logger::error(
 				'process_failed',
 				"Could not process the video, failed at step {$step}: " . $e->getMessage() . $retry,
-				Logger::exception_context( $e, [ 'step' => $step, 'attempt' => $attempts, 'mode' => $ai ? 'ai' : 'plain', 'dry_run' => $dry ] ),
-				$vid
+				$vid,
+				Logger::exception_context( $e, [ 'step' => $step, 'attempt' => $attempts, 'action_needed' => $limited ? ! $dry && '' === $retry : $attempts >= self::MAX_ATTEMPTS, 'mode' => $ai ? 'ai' : 'plain', 'dry_run' => $dry ] )
 			);
 			return 'failed';
 		}
@@ -667,7 +671,7 @@ class Pipeline {
 					$last  = $e;
 					$retry = 429 === (int) $e->getCode() && Scheduler::retry_later( $vid ) ? ' Tried again in about ' . Scheduler::RETRY_HOURS . ' hours.' : '';
 					$draft = [ 'done' => true, 'error' => mb_substr( $e->getMessage(), 0, 150 ) . $retry ];
-					Logger::warning( 'language_failed', "The {$name} version could not be created: " . $e->getMessage(), $vid, Logger::exception_context( $e, [ 'lang' => $lang ] ) );
+					Logger::warning( 'language_failed', "The {$name} version could not be created: " . $e->getMessage(), $vid, Logger::exception_context( $e, [ 'lang' => $lang, 'action_needed' => 429 === (int) $e->getCode() && '' === $retry ] ) );
 				}
 				$this->drafts[ $vid ][ $lang ] = $draft;
 				$this->checkpoint();
@@ -770,7 +774,7 @@ class Pipeline {
 
 	private function budget_notice( int $left ): void {
 		$u = Usage::month();
-		Notifier::notice( 'budget_exceeded', sprintf( 'The monthly AI token limit was reached (%s of %s tokens). %d videos wait until next month, or raise the limit in Settings > AI and prompt.', number_format_i18n( $u['in'] + $u['out'] ), number_format_i18n( Usage::budget() ), $left ), $u );
+		Logger::warning( 'budget_exceeded', sprintf( 'The monthly AI token limit was reached (%s of %s tokens). %d videos wait until next month, or raise the limit in Settings > AI and prompt.', number_format_i18n( $u['in'] + $u['out'] ), number_format_i18n( Usage::budget() ), $left ), '', $u );
 	}
 
 	/* ---------- Complete missing languages ---------- */
@@ -890,7 +894,7 @@ class Pipeline {
 
 			$summary = implode( ', ', array_map( fn( $l, $p ) => strtoupper( $l ) . " #{$p}", array_keys( $res['new'] ), $res['new'] ) );
 			if ( $soft ) {
-				Notifier::notice( 'quality_gate', 'The additional languages failed the quality gate and were saved as drafts: ' . implode( '; ', $soft ), [ 'posts' => $res['new'] ], $vid );
+				Logger::warning( 'quality_gate', 'The additional languages failed the quality gate and were saved as drafts: ' . implode( '; ', $soft ), $vid, [ 'posts' => $res['new'] ] );
 			} else {
 				Logger::info( 'languages_completed', "Languages completed ({$res['status']}): {$summary}.", $vid );
 			}
@@ -900,7 +904,7 @@ class Pipeline {
 		} catch ( \Throwable $e ) {
 			// Video status is left unchanged: already published articles stay safe.
 			$this->update( $id, [ 'error' => mb_substr( "Completing languages failed [{$step}]: " . $e->getMessage(), 0, 500 ) ] );
-			Notifier::error( 'complete_failed', 'Could not complete languages (' . implode( ', ', $missing ) . "), failed at step {$step}: " . $e->getMessage(), Logger::exception_context( $e, [ 'step' => $step, 'languages' => $missing ] ), $vid );
+			Logger::error( 'complete_failed', 'Could not complete languages (' . implode( ', ', $missing ) . "), failed at step {$step}: " . $e->getMessage(), $vid, Logger::exception_context( $e, [ 'step' => $step, 'languages' => $missing ] ) );
 			return 'failed';
 		}
 	}
@@ -976,7 +980,7 @@ class Pipeline {
 			$row        = $this->with_details( $this->row( $vid ) ?? $row );
 			$transcript = Transcripts::ensure( $row );
 			if ( '' === $transcript['text'] ) {
-				throw new \RuntimeException( 'No transcript available (the Supadata API key is empty).' );
+				throw new Config_Error( 'No transcript available (the Supadata API key is empty).' );
 			}
 
 			$step     = 'generate_ai';
@@ -1027,7 +1031,7 @@ class Pipeline {
 		} catch ( \Throwable $e ) {
 			// Status and live posts stay unchanged.
 			$this->update( $id, [ 'error' => mb_substr( "Updating the articles failed [{$step}]: " . $e->getMessage(), 0, 500 ) ] );
-			Notifier::error( 'refresh_failed', "Could not update the articles, failed at step {$step}: " . $e->getMessage(), Logger::exception_context( $e, [ 'step' => $step ] ), $vid );
+			Logger::error( 'refresh_failed', "Could not update the articles, failed at step {$step}: " . $e->getMessage(), $vid, Logger::exception_context( $e, [ 'step' => $step ] ) );
 			return 'failed';
 		}
 	}
@@ -1063,7 +1067,7 @@ class Pipeline {
 		try {
 			( new Video_Watch() )->check();
 		} catch ( \Throwable $e ) {
-			Notifier::error( 'watch_failed', 'Checking the published videos failed: ' . $e->getMessage(), Logger::exception_context( $e ) );
+			Logger::error( 'watch_failed', 'Checking the published videos failed: ' . $e->getMessage(), '', Logger::exception_context( $e ) );
 		}
 	}
 
@@ -1076,7 +1080,7 @@ class Pipeline {
 			$lines[] = "- {$status}: {$n}";
 		}
 		$head = $dry ? 'Dry-run summary' : 'Run summary';
-		Notifier::notice( 'run_summary', $head . ( $continues ? ' (partial, the rest of the queue continues automatically)' : '' ) . ":\n" . implode( "\n", $lines ), $stats );
+		Logger::warning( 'run_summary', $head . ( $continues ? ' (partial, the rest of the queue continues automatically)' : '' ) . ":\n" . implode( "\n", $lines ), '', $stats );
 	}
 
 	private function heartbeat(): void {

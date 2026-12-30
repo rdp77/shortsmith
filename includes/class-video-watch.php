@@ -30,7 +30,7 @@ class Video_Watch {
 			if ( ! isset( $details[ $id ] ) ) {
 				if ( 'missing' !== $state ) {
 					$this->set( (int) $row['id'], [ 'remote_state' => 'missing' ] );
-					Notifier::notice( 'video_missing', 'The video was deleted or made private on YouTube. The articles were left as they are; the embed may not show.', [ 'title' => $row['title'] ], $id );
+					Logger::warning( 'video_missing', 'The video was deleted or made private on YouTube. The articles were left as they are; the embed may not show.', $id, [ 'title' => $row['title'] ] );
 				}
 				continue;
 			}
@@ -44,7 +44,7 @@ class Video_Watch {
 				$this->set( (int) $row['id'], [ 'remote_title_hash' => $hash ] );
 			} elseif ( $hash !== $row['remote_title_hash'] ) {
 				$this->set( (int) $row['id'], [ 'remote_state' => 'changed', 'remote_title_hash' => $hash ] );
-				Notifier::notice( 'video_changed', 'The video title changed on YouTube after the article was published. The articles were left as they are.', [ 'old_title' => $row['title'], 'new_title' => $details[ $id ]['title'] ], $id );
+				Logger::warning( 'video_changed', 'The video title changed on YouTube after the article was published. The articles were left as they are.', $id, [ 'old_title' => $row['title'], 'new_title' => $details[ $id ]['title'] ] );
 			}
 		}
 	}

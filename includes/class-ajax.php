@@ -11,7 +11,7 @@ class Ajax {
 	const NONCE = 'shortsmith_ajax';
 
 	public static function boot(): void {
-		foreach ( [ 'test_ai', 'test_youtube', 'test_supadata', 'test_mail', 'run_start', 'run_sync', 'cancel_job', 'fetch_videos', 'progress', 'reveal_secret', 'fetch_transcript', 'test_polylang', 'repair_polylang', 'replace_thumbnails', 'list_models' ] as $a ) {
+		foreach ( [ 'test_ai', 'test_youtube', 'test_supadata', 'test_mail', 'test_sentry', 'run_start', 'run_sync', 'cancel_job', 'fetch_videos', 'progress', 'reveal_secret', 'fetch_transcript', 'test_polylang', 'repair_polylang', 'replace_thumbnails', 'list_models' ] as $a ) {
 			add_action( 'wp_ajax_shortsmith_' . $a, [ self::class, 'handle_' . $a ] );
 		}
 	}
@@ -190,6 +190,17 @@ class Ajax {
 			self::result( true, 'Test email sent', [ "To: {$to}", 'Method: ' . ( Settings::get( 'smtp_enabled' ) ? 'SMTP ' . Settings::get( 'smtp_host' ) : 'default wp_mail' ), 'Check the inbox (and the spam folder).' ] );
 		}
 		self::result( false, 'Test email failed', [ "To: {$to}", $err ? (string) $err : 'wp_mail returned false.' ] );
+	}
+
+	public static function handle_test_sentry(): void {
+		self::guard();
+		self::apply_form();
+
+		$error = Error_Tracker::send_test();
+		if ( '' === $error ) {
+			self::result( true, 'Test event sent', [ 'Look for "Test event from the Shortsmith settings." in your Sentry project.' ] );
+		}
+		self::result( false, 'Test event failed', [ $error ] );
 	}
 
 	public static function handle_test_supadata(): void {

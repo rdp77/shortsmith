@@ -778,6 +778,11 @@ class Admin {
 					'Sends a test email to the notification recipient with the SMTP settings in the form.',
 					'<div class="ss-test__row"><button type="button" class="button button-primary" data-ss-test="test_mail">Send test email</button></div>'
 				);
+				self::test_box(
+					'Test Sentry',
+					'Sends a test event with the DSN in the form, no need to save first.',
+					'<div class="ss-test__row"><button type="button" class="button button-primary" data-ss-test="test_sentry">Send test event</button></div>'
+				);
 			}
 			echo '</section>';
 		}

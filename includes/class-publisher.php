@@ -127,7 +127,7 @@ class Publisher {
 		}
 
 		if ( $warnings ) {
-			Notifier::error( 'polylang_warning', 'The articles were created, but the Polylang integration has problems: ' . implode( ' | ', $warnings ) . ' Use "Fix language of existing articles" in Settings > Schedule and publishing.', [ 'post_ids' => $all ], $vid );
+			Logger::error( 'polylang_warning', 'The articles were created, but the Polylang integration has problems: ' . implode( ' | ', $warnings ) . ' Use "Fix language of existing articles" in Settings > Schedule and publishing.', $vid, [ 'post_ids' => $all ] );
 		}
 
 		return [ 'posts' => $all, 'new' => $new, 'warnings' => $warnings ];

@@ -34,7 +34,7 @@ class Http {
 			$wait = 2 ** $i;
 
 			if ( is_wp_error( $res ) ) {
-				$last = new \RuntimeException( self::mask( "Network error for {$host}: " . $res->get_error_message(), $mask ), 0 );
+				$last = new Temporary_Error( self::mask( "Network error for {$host}: " . $res->get_error_message(), $mask ), 0 );
 			} else {
 				$code = (int) wp_remote_retrieve_response_code( $res );
 				$raw  = (string) wp_remote_retrieve_body( $res );
@@ -90,7 +90,8 @@ class Http {
 		return mb_substr( trim( wp_strip_all_tags( $raw ) ), 0, 300 );
 	}
 
-	private static function mask( string $text, array $secrets ): string {
+	/** Hides secret values in a text. */
+	public static function mask( string $text, array $secrets ): string {
 		foreach ( $secrets as $secret ) {
 			if ( '' !== $secret ) {
 				$text = str_replace( $secret, '***', $text );

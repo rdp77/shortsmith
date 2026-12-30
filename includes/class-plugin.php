@@ -6,6 +6,7 @@ defined( 'ABSPATH' ) || exit;
 class Plugin {
 	public static function boot(): void {
 		Migrator::maybe_run();
+		Error_Tracker::boot();
 		Notifier::boot();
 		Scheduler::boot();
 		Post_Sync::boot();

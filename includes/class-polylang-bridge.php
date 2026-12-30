@@ -68,7 +68,7 @@ class Polylang_Bridge {
 			$slug = self::resolve_in( $langs, $code, $iso );
 			if ( null === $slug ) {
 				$have = $langs ? implode( ', ', array_map( fn( $l ) => $l['slug'] . ' (' . ( $l['locale'] ?: '?' ) . ')', $langs ) ) : 'none';
-				throw new \RuntimeException( "Language '{$code}' was not found in Polylang. Available languages: {$have}. Add it under Languages > Languages, or change the language code in the Shortsmith settings to match." );
+				throw new Config_Error( "Language '{$code}' was not found in Polylang. Available languages: {$have}. Add it under Languages > Languages, or change the language code in the Shortsmith settings to match." );
 			}
 			$out[ $key ] = $slug;
 		}

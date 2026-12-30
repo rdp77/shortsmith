@@ -18,6 +18,9 @@ class Settings {
 
 	private static ?array $cache = null;
 
+	/** Whether $cache holds unsaved form values. */
+	private static bool $override = false;
+
 	/** Static schema, built once per request (called many times via defaults() and secret_keys()). */
 	private static ?array $schema_cache = null;
 
@@ -89,6 +92,8 @@ class Settings {
 			'smtp_from'           => [ 'section' => 'notify', 'type' => 'email', 'default' => '', 'label' => 'Sender address' ],
 			'smtp_from_name'      => [ 'section' => 'notify', 'type' => 'text', 'default' => 'Shortsmith', 'label' => 'Sender name' ],
 			'heartbeat_url'       => [ 'section' => 'notify', 'type' => 'url', 'default' => '', 'label' => 'Heartbeat URL (optional)', 'help' => 'Pinged after every successful run. Use an external monitor (e.g. UptimeRobot heartbeat, Healthchecks) so a dead cron is noticed from outside.' ],
+			'sentry_enabled'      => [ 'section' => 'notify', 'type' => 'bool', 'default' => 0, 'label' => 'Send plugin errors to Sentry', 'help' => 'Reports bugs in this plugin to Sentry or a compatible service: the error message, code location, video ID, site domain, and versions. API keys are masked. Transcripts and AI output are not attached, but an error message can quote a short part of a response.' ],
+			'sentry_dsn'          => [ 'section' => 'notify', 'type' => 'secret', 'default' => '', 'label' => 'Sentry DSN', 'help' => 'In Sentry: Project settings > Client Keys (DSN). It looks like https://KEY@HOST/PROJECT.' ],
 
 			// Retention.
 			'retention_rows'      => [ 'section' => 'retention', 'type' => 'number', 'default' => 500, 'min' => 50, 'max' => 100000, 'label' => 'Data row limit', 'help' => 'Above this limit, heavy data (AI payload, transcript) of older videos is deleted. A minimal row (video ID, post IDs) is kept so duplicate detection keeps working.' ],
@@ -107,6 +112,7 @@ class Settings {
 			'glossary'        => 'ai_enabled=1',
 			'prompt_style'    => 'ai_enabled=1',
 			'monthly_token_budget' => 'ai_enabled=1',
+			'sentry_dsn'      => 'sentry_enabled=1',
 		];
 		foreach ( [ 'smtp_host', 'smtp_port', 'smtp_secure', 'smtp_user', 'smtp_pass', 'smtp_from', 'smtp_from_name' ] as $k ) {
 			$show_if[ $k ] = 'smtp_enabled=1';
@@ -170,6 +176,7 @@ class Settings {
 			'gemini_api_key'   => $s['ai_enabled'] && 'openai' !== $s['provider'],
 			'openai_api_key'   => $s['ai_enabled'] && 'openai' === $s['provider'],
 			'smtp_pass'        => $s['smtp_enabled'] && '' !== $s['smtp_user'],
+			'sentry_dsn'       => $s['sentry_enabled'],
 		];
 		$missing = array_filter( $needed, static fn( $need, $key ) => $need && '' === (string) $s[ $key ], ARRAY_FILTER_USE_BOTH );
 		return array_map( static fn( $f ) => $f['label'], array_intersect_key( self::schema(), $missing ) );
@@ -186,7 +193,12 @@ class Settings {
 
 	/** Use form values for this request only (connection test without saving). */
 	public static function override( array $clean ): void {
-		self::$cache = array_merge( self::defaults(), $clean );
+		self::$cache    = array_merge( self::defaults(), $clean );
+		self::$override = true;
+	}
+
+	public static function is_override(): bool {
+		return self::$override;
 	}
 
 	public static function min_words(): int {

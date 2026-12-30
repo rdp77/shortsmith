@@ -2,6 +2,19 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.22.0] - 2026-12-30
+
+### Added
+- **Error tracking with Sentry** or a compatible service (Settings > Notifications), off by default. Bugs in the plugin are sent with their code location and stack trace. A button sends a test event.
+- PHP fatal errors in the plugin, or during one of its jobs, are now in the Log with their cause.
+
+### Changed
+- **Emails are sent only when you have to act**: a missing or rejected key, used-up credit, a crash, a video with no retry left, the AI token budget, or Polylang problems. Run summaries, drafts, similar articles, missing transcripts, changed videos, and failures that are retried are only in the Log.
+- The same problem is emailed at most once per 24 hours instead of once per hour, and a rejected key gives one email per service.
+
+### Security
+- Stack traces in the Log and in emails no longer contain call arguments, which could hold part of an API key.
+
 ## [0.21.0] - 2026-12-29
 
 ### Added

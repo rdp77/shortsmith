@@ -107,7 +107,7 @@ class Youtube {
 			return $ref;
 		}
 		if ( ! preg_match( '/^@./', $ref ) ) {
-			throw new \RuntimeException( "Channel \"{$ref}\" is not recognized. Use an ID starting with UC, an @handle, or a channel URL." );
+			throw new Config_Error( "Channel \"{$ref}\" is not recognized. Use an ID starting with UC, an @handle, or a channel URL." );
 		}
 		$cache = (array) ( get_transient( self::HANDLES ) ?: [] );
 		if ( isset( $cache[ $ref ] ) ) {
@@ -124,7 +124,7 @@ class Youtube {
 		$data = Http::json( 'GET', $url, [], null, 20, 3, [ $api_key ] );
 		$id   = (string) ( $data['items'][0]['id'] ?? '' );
 		if ( '' === $id ) {
-			throw new \RuntimeException( "Channel {$ref} was not found on YouTube." );
+			throw new Config_Error( "Channel {$ref} was not found on YouTube." );
 		}
 		set_transient( self::HANDLES, [ $ref => $id ] + $cache, MONTH_IN_SECONDS );
 		return $id;
@@ -145,11 +145,12 @@ class Youtube {
 	public static function fetch_feed( string $channel_id ): array {
 		$res = wp_remote_get( self::feed_url( $channel_id ), [ 'timeout' => 20 ] );
 		if ( is_wp_error( $res ) ) {
-			throw new \RuntimeException( 'Could not fetch the RSS feed: ' . $res->get_error_message() );
+			throw new Temporary_Error( 'Could not fetch the RSS feed: ' . $res->get_error_message() );
 		}
 		$code = (int) wp_remote_retrieve_response_code( $res );
 		if ( 200 !== $code ) {
-			throw new \RuntimeException( "The YouTube RSS feed returned HTTP {$code}. Check the channel ID." );
+			$message = "The YouTube RSS feed returned HTTP {$code}. Check the channel ID.";
+			throw 404 === $code ? new Config_Error( $message, $code ) : new \RuntimeException( $message, $code );
 		}
 		return array_reverse( self::parse_feed( (string) wp_remote_retrieve_body( $res ) ) );
 	}
@@ -162,7 +163,7 @@ class Youtube {
 	 */
 	public static function fetch_uploads( string $channel_id, string $api_key ): array {
 		if ( 0 !== strpos( $channel_id, 'UC' ) ) {
-			throw new \RuntimeException( 'The channel ID must start with UC.' );
+			throw new Config_Error( 'The channel ID must start with UC.' );
 		}
 		$limit = (int) Settings::get( 'uploads_limit' );
 		$args  = [

@@ -54,6 +54,11 @@ class Lock {
 		$wpdb->delete( $wpdb->options, [ 'option_name' => self::NAME ] );
 	}
 
+	/** Whether this process runs a job right now. */
+	public static function mine(): bool {
+		return self::$mine;
+	}
+
 	/** Whether a live run exists. */
 	public static function held(): bool {
 		return ! self::is_stale( self::beat(), time() );
