@@ -32,9 +32,10 @@ class Quality_Gate {
 	/**
 	 * @param bool   $strict       AI mode: 3-5 FAQ items, heading structure, focus keyword, and an original title required. Non-AI mode: relaxed.
 	 * @param string $source_title Video title the article title must differ from (empty = not checked).
+	 * @param string[] $used_keywords Focus keywords of other articles in this language.
 	 * @return string[] list of failure reasons (empty = pass).
 	 */
-	public static function check( array $a, string $lang, int $min_words, bool $strict = true, string $source_title = '' ): array {
+	public static function check( array $a, string $lang, int $min_words, bool $strict = true, string $source_title = '', array $used_keywords = [] ): array {
 		$fail  = [];
 		$text  = self::plain( (string) ( $a['content_html'] ?? '' ) );
 		$words = self::word_count( $text, $lang );
@@ -52,7 +53,7 @@ class Quality_Gate {
 			foreach ( self::structure( (string) ( $a['content_html'] ?? '' ), $min_words >= 200 ? 3 : 2 ) as $issue ) {
 				$fail[] = "[{$lang}] structure: {$issue}";
 			}
-			foreach ( self::keyword( (string) ( $a['focus_keyword'] ?? '' ), (string) ( $a['title'] ?? '' ), $text ) as $issue ) {
+			foreach ( self::keyword( (string) ( $a['focus_keyword'] ?? '' ), (string) ( $a['title'] ?? '' ), $text, $used_keywords ) as $issue ) {
 				$fail[] = "[{$lang}] SEO: {$issue}";
 			}
 			if ( self::copies_title( (string) ( $a['title'] ?? '' ), $source_title ) ) {
@@ -81,11 +82,12 @@ class Quality_Gate {
 	}
 
 	/**
-	 * Focus keyword placement: in the title and in the opening of the body.
+	 * Focus keyword placement (in the title and in the opening of the body), and whether another article already has it.
 	 *
+	 * @param string[] $used
 	 * @return string[]
 	 */
-	public static function keyword( string $keyword, string $title, string $text ): array {
+	public static function keyword( string $keyword, string $title, string $text, array $used = [] ): array {
 		$kw = self::fold( $keyword );
 		if ( '' === $kw ) {
 			return [ 'focus keyword is empty' ];
@@ -96,6 +98,9 @@ class Quality_Gate {
 		}
 		if ( ! str_contains( self::fold( mb_substr( $text, 0, self::INTRO_CHARS ) ), $kw ) ) {
 			$issues[] = "focus keyword \"{$keyword}\" is not in the opening paragraph";
+		}
+		if ( in_array( $kw, array_map( [ self::class, 'fold' ], $used ), true ) ) {
+			$issues[] = "focus keyword \"{$keyword}\" is already used by another article, choose a different one";
 		}
 		return $issues;
 	}

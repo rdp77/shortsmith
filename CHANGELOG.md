@@ -2,6 +2,15 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.23.0] - 2026-12-30
+
+### Added
+- **Links inside the text** (Settings > Schedule and publishing), off by default. Where an article contains the focus keyword of another published article in the same language, it links there, up to 3 times. The links are added when the page is shown: old articles also link to new ones, and the stored articles do not change.
+- **IndexNow**, on by default. The URL of a new or updated article is sent to Bing, Yandex, and other search engines (not Google) about a minute later. Skipped when Rank Math or Yoast Premium already does this, when the site is hidden from search engines, or when permalinks are set to Plain.
+
+### Changed
+- **Two articles no longer target the same focus keyword.** The AI gets the keywords that other articles in the same language use. When it still picks one of them, it revises the article once, and a conflict that stays makes the article a draft.
+
 ## [0.22.0] - 2026-12-30
 
 ### Added

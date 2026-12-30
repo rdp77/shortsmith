@@ -478,6 +478,7 @@ t( 'missing keys: other provider and SMTP', $labels( [ 'channel_id' => '@a', 'yo
 Settings::override( [] );
 
 require __DIR__ . '/errors.php';
+require __DIR__ . '/links.php';
 
 // ---- Seo::x_default
 t( 'hreflang: no x-default for one language', Shortsmith\Seo::x_default( [ 'id' => 'https://a/1' ] ), '' );

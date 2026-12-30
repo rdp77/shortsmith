@@ -79,9 +79,8 @@ class Terms {
 
 	/** @return array{category:string[],post_tag:string[]} Names the AI can choose from when it writes in $lang. */
 	public static function for_prompt( string $lang ): array {
-		$code = Languages::configured_code( $lang );
 		try {
-			$slug = Polylang_Bridge::active() ? Polylang_Bridge::map( [ $lang => [ $code, $lang ] ] )[ $lang ] : '';
+			$slug = Polylang_Bridge::active() ? Languages::site_code( $lang ) : '';
 		} catch ( \RuntimeException $e ) {
 			return [ 'category' => [], 'post_tag' => [] ]; // Publishing reports the missing language.
 		}

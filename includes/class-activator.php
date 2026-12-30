@@ -17,7 +17,7 @@ class Activator {
 	}
 
 	public static function deactivate(): void {
-		foreach ( [ 'shortsmith_run', 'shortsmith_run_now', 'shortsmith_watch', 'shortsmith_cleanup', 'shortsmith_complete', 'shortsmith_refresh', 'shortsmith_retry' ] as $hook ) {
+		foreach ( [ 'shortsmith_run', 'shortsmith_run_now', 'shortsmith_watch', 'shortsmith_cleanup', 'shortsmith_complete', 'shortsmith_refresh', 'shortsmith_retry', 'shortsmith_indexnow' ] as $hook ) {
 			wp_unschedule_hook( $hook ); // With any arguments.
 		}
 	}
