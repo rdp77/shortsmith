@@ -487,6 +487,20 @@ $faq_html = '<p>x</p><section class="shortsmith-faq"><h2>FAQ</h2>' . "\n" . '<h3
 t( 'faq: read from the article', Shortsmith\Publisher::read_faq( $faq_html ), [ [ 'q' => 'A <b>?', 'a' => 'Satu. Dua.' ], [ 'q' => 'B?', 'a' => 'Tiga.' ] ] );
 t( 'faq: no section', Shortsmith\Publisher::read_faq( '<h3>C?</h3><p>x</p>' ), [] );
 
+// ---- Duplicate_Detector::same_words
+$speech = implode( ' ', array_map( static fn( $n ) => 'kata' . chr( 97 + $n ), range( 0, 24 ) ) );
+t( 'transcripts: the same', Duplicate_Detector::same_words( $speech, strtoupper( $speech ) . '.' ), true );
+t( 'transcripts: one word differs', Duplicate_Detector::same_words( $speech, str_replace( 'kataa', 'lain', $speech ) ), true );
+t( 'transcripts: many words differ', Duplicate_Detector::same_words( $speech, preg_replace( '/kata([a-h])/', 'lain$1', $speech ) ), false );
+t( 'transcripts: another number', Duplicate_Detector::same_words( "{$speech} 100", "{$speech} 200" ), false );
+t( 'transcripts: too short to compare', Duplicate_Detector::same_words( 'halo semua', 'halo semua' ), false );
+
+// ---- Search_Console
+$gsc = Shortsmith\Search_Console::by_url( [ [ 'keys' => [ 'https://a.com/%D8%A7/' ], 'clicks' => 2, 'impressions' => 30, 'position' => 9.16 ] ] );
+t( 'search: rows by address', $gsc, [ 'https://a.com/' . rawurldecode( '%d8%a7' ) => [ 'clicks' => 2, 'impressions' => 30, 'position' => 9.2 ] ] );
+$at = static fn( float $position, int $impressions ) => [ 'clicks' => 0, 'impressions' => $impressions, 'position' => $position ];
+t( 'search: close to the top', array_keys( Shortsmith\Search_Console::close_to_top( [ 1 => $at( 3, 900 ), 2 => $at( 9, 50 ), 3 => $at( 15, 80 ), 4 => $at( 25, 900 ), 5 => $at( 12, 2 ) ] ) ), [ 3, 2 ] );
+
 require __DIR__ . '/errors.php';
 require __DIR__ . '/links.php';
 

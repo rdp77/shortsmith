@@ -13,7 +13,7 @@ class Ajax {
 	private const IN_TRASH = 'The articles of this video are in the trash. Restore them first.';
 
 	public static function boot(): void {
-		foreach ( [ 'test_ai', 'test_youtube', 'test_supadata', 'test_mail', 'test_sentry', 'run_start', 'run_sync', 'cancel_job', 'fetch_videos', 'progress', 'reveal_secret', 'fetch_transcript', 'test_polylang', 'repair_polylang', 'replace_thumbnails', 'list_models' ] as $a ) {
+		foreach ( [ 'test_ai', 'test_youtube', 'test_supadata', 'test_mail', 'test_sentry', 'test_search', 'run_start', 'run_sync', 'cancel_job', 'fetch_videos', 'progress', 'reveal_secret', 'fetch_transcript', 'test_polylang', 'repair_polylang', 'replace_thumbnails', 'list_models' ] as $a ) {
 			add_action( 'wp_ajax_shortsmith_' . $a, [ self::class, 'handle_' . $a ] );
 		}
 	}
@@ -209,6 +209,17 @@ class Ajax {
 		self::result( false, 'Test event failed', [ $error ] );
 	}
 
+	public static function handle_test_search(): void {
+		self::guard();
+		self::apply_form();
+		try {
+			$found = Search_Console::refresh();
+			self::result( true, 'Search Console works', [ 'Property: ' . Search_Console::site(), "Articles with search data in the last 28 days: {$found}", 'The numbers are on the Videos page once the key is saved. They are updated every day.' ] );
+		} catch ( \Throwable $e ) {
+			self::result( false, 'Search Console failed', [ 'Property: ' . Search_Console::site(), $e->getMessage() ] );
+		}
+	}
+
 	public static function handle_test_supadata(): void {
 		self::guard();
 		self::apply_form();
@@ -393,20 +404,20 @@ class Ajax {
 		return ! $posts && in_array( $status, array_merge( self::PROCESSABLE, Post_Sync::SYNCED ), true );
 	}
 
-	/** @return array{0:string,1:string,2:string[]} [video_id, mode, langs]; mode: ai|plain|complete|refresh|'' */
+	/** @return array{0:string,1:string,2:string[]} [video_id, mode, langs]; mode: ai|plain|saved|anyway|complete|refresh|'' */
 	private static function target(): array {
 		$vid   = self::video_id();
 		$mode  = sanitize_key( wp_unslash( $_POST['mode'] ?? '' ) ); // phpcs:ignore WordPress.Security.NonceVerification
 		$langs = Languages::parse( sanitize_text_field( wp_unslash( $_POST['langs'] ?? '' ) ) ); // phpcs:ignore WordPress.Security.NonceVerification
-		return [ $vid, in_array( $mode, [ 'ai', 'plain', 'complete', 'refresh' ], true ) ? $mode : '', $langs ];
+		return [ $vid, in_array( $mode, [ 'ai', 'plain', 'saved', 'anyway', 'complete', 'refresh' ], true ) ? $mode : '', $langs ];
 	}
 
 	/**
 	 * Validates a request for one video. Returns an error message or ''. The status only changes when the job starts:
 	 * otherwise cancelling the job would leave the video "pending" and the next run would publish it.
 	 */
-	private static function check_video( string $vid ): string {
-		$row = Db::video( $vid, 'status, posts_json, post_id_id, post_id_en' );
+	private static function check_video( string $vid, string $mode ): string {
+		$row = Db::video( $vid, 'status, posts_json, post_id_id, post_id_en, payload IS NOT NULL AS has_result' );
 		if ( ! $row ) {
 			return 'Video not found.';
 		}
@@ -415,6 +426,12 @@ class Ajax {
 		}
 		if ( ! self::can_process( (string) $row['status'], Languages::posts_map( $row ) ) ) {
 			return 'This video already has an article. Edit the article directly, move it to draft, or create its missing languages.';
+		}
+		if ( 'saved' === $mode && ! ( 'dryrun' === $row['status'] && $row['has_result'] ) ) {
+			return 'This video has no dry-run result any more. Run "Dry-run" again or create the article.';
+		}
+		if ( 'anyway' === $mode && 'duplicate' !== $row['status'] ) {
+			return 'This video is not marked as a duplicate any more.';
 		}
 		return '';
 	}
@@ -471,8 +488,9 @@ class Ajax {
 			$err = self::check_refresh( $vid );
 			$job = [ 'kind' => 'refresh' ];
 		} else {
-			$err = '' !== $vid ? self::check_video( $vid ) : '';
-			$job = [ 'kind' => 'run', 'mode' => $mode, 'dry' => empty( $_POST['dry'] ) ? 0 : 1 ]; // phpcs:ignore WordPress.Security.NonceVerification
+			$once = in_array( $mode, [ 'saved', 'anyway' ], true ); // Only for one video, and never a dry-run.
+			$err  = '' !== $vid || $once ? self::check_video( $vid, $mode ) : '';
+			$job  = [ 'kind' => 'run', 'mode' => $mode, 'dry' => $once || empty( $_POST['dry'] ) ? 0 : 1 ]; // phpcs:ignore WordPress.Security.NonceVerification
 		}
 		if ( '' !== $err ) {
 			wp_send_json_success( [ 'started' => false, 'message' => $err ] );

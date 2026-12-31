@@ -139,7 +139,7 @@ class Scheduler {
 				$pipeline->run_refresh( $vid, (int) $job['video_limit'] );
 				break;
 			default:
-				$pipeline->run( (bool) $job['dry'], $vid, self::mode_to_ai( (string) $job['mode'] ), (int) $job['video_limit'], (string) $job['since'] );
+				$pipeline->run( (bool) $job['dry'], $vid, self::mode_to_ai( (string) $job['mode'] ), (int) $job['video_limit'], (string) $job['since'], in_array( $job['mode'], [ 'saved', 'anyway' ], true ) ? $job['mode'] : '' );
 		}
 		return $pipeline->started;
 	}

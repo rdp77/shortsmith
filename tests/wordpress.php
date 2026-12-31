@@ -483,6 +483,111 @@ switch ( $step ) {
 		check( 'no FAQ schema after the FAQ was removed', str_contains( $head(), 'FAQPage' ), false );
 		break;
 
+	case 'reuse': // Dry-run results and duplicates.
+		$calls = 0;
+		fake_http( static function ( string $url ) use ( &$calls ): array {
+			if ( ! str_contains( $url, '/chat/completions' ) ) {
+				return [ 404 ];
+			}
+			++$calls;
+			return good_answer( 'id', 'kata ulang' );
+		} );
+		Settings::override( [ 'target_languages' => 'id', 'featured_image' => 0 ] + Settings::all() );
+		$text = 'Halo semua ' . implode( ' ', array_map( static fn( $n ) => 'kata' . chr( 97 + $n ), range( 0, 24 ) ) );
+		video( 'ru000000001', [], [ 'status' => 'pending', 'model' => '', 'transcript' => $text ] );
+		$run = static function ( string $vid, bool $dry = false, string $mode = '' ): array {
+			( new Pipeline() )->run( $dry, $vid, null, 0, '', $mode );
+			$row = video_row( $vid );
+			return [ $row['status'], count( Languages::posts_map( $row ) ) ];
+		};
+		check( 'dry-run', $run( 'ru000000001', true ), [ 'dryrun', 0 ] );
+		$calls = 0;
+		Settings::override( [ 'monthly_token_budget' => 1 ] + Settings::all() );
+		update_option( 'shortsmith_usage', [ 'month' => wp_date( 'Y-m' ), 'in' => 5, 'out' => 5 ] );
+		$run( 'ru000000001', false, 'saved' );
+		$row = video_row( 'ru000000001' );
+		check( 'the result becomes the article without AI, also over the budget', [ $calls, $row['status'], str_contains( get_post( Languages::posts_map( $row )['id'] )->post_content, 'Bagian 4' ), $row['model'] ], [ 0, 'published', true, 'fake' ] );
+		delete_option( 'shortsmith_usage' );
+
+		video( 'ru000000002', [], [ 'status' => 'pending', 'model' => '', 'transcript' => $text ] );
+		check( 'the same transcript is a duplicate', $run( 'ru000000002' ), [ 'duplicate', 0 ] );
+		check( 'found before the AI is used', $calls, 0 );
+		$made = $run( 'ru000000002', false, 'anyway' );
+		check( 'create anyway writes the article', [ in_array( $made[0], Shortsmith\Post_Sync::SYNCED, true ), $made[1], $calls > 0 ], [ true, 1, true ] );
+
+		remove_all_filters( 'pre_http_request' );
+		fake_http( static fn(): array => [ 400, [ 'message' => 'no' ] ] );
+		add_filter( 'pre_wp_mail', '__return_true' );
+		video( 'ru000000003', [], [ 'status' => 'duplicate', 'model' => '', 'transcript' => $text ] );
+		check( 'a failure keeps the video out of the queue', $run( 'ru000000003', false, 'anyway' ), [ 'duplicate', 0 ] );
+		break;
+
+	case 'list-failed': // The YouTube list fails and the job goes on in a second request.
+		$wpdb->query( 'UPDATE ' . Db::table( 'videos' ) . " SET status = 'skipped', is_short = 0" );
+		fake_http( static fn( string $url ): array => str_contains( $url, '/chat/completions' ) ? good_answer( 'id', 'kata daftar' ) : [ 400, [ 'message' => 'no' ] ] );
+		add_filter( 'pre_wp_mail', '__return_true' );
+		Settings::override( [ 'target_languages' => 'id', 'featured_image' => 0, 'channel_id' => $channel, 'youtube_api_key' => 'x' ] + Settings::all() );
+		foreach ( [ 1, 2 ] as $n ) {
+			video( "lf00000000{$n}", [], [ 'status' => 'pending', 'model' => '', 'is_short' => 1 ] );
+		}
+		update_option( 'shortsmith_last_run', 1, false );
+		Shortsmith\Jobs::add( [ 'kind' => 'run' ] );
+		$_SERVER['REQUEST_TIME'] = 0; // Out of time after the first video.
+		$job = Shortsmith\Jobs::next();
+		( new Pipeline( (int) $job['id'] ) )->run();
+		$job = Shortsmith\Jobs::next();
+		check( 'the job waits and knows about the failure', [ (int) $job['failed'], '' !== $job['since'] ], [ 1, true ] );
+		$_SERVER['REQUEST_TIME'] = time();
+		( new Pipeline( (int) $job['id'] ) )->run( false, '', null, (int) $job['video_limit'], $job['since'] );
+		check( 'the job is finished', Shortsmith\Jobs::next(), null );
+		check( 'but the run does not count as successful', (int) get_option( 'shortsmith_last_run' ), 1 );
+		break;
+
+	case 'migration-lock':
+		$applied = Migrator::applied();
+		update_option( Migrator::OPTION_APPLIED, array_slice( $applied, 0, -1 ), false );
+		$other = new wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST );
+		$name  = 'shortsmith_' . md5( DB_NAME . $wpdb->prefix );
+		check( 'another request has the lock', $other->get_var( "SELECT GET_LOCK( '{$name}', 0 )" ), '1' );
+		check( 'migrations wait for it', [ Migrator::run(), count( Migrator::pending() ) ], [ [], 1 ] );
+		$other->query( "SELECT RELEASE_LOCK( '{$name}' )" );
+		check( 'and run afterwards', [ count( Migrator::run() ), Migrator::pending() ], [ 1, [] ] );
+		break;
+
+	case 'search-console':
+		$pair = openssl_pkey_new( [ 'private_key_bits' => 2048 ] );
+		openssl_pkey_export( $pair, $private );
+		$id   = article( 'gs000000001', 'peringkat' );
+		$sent = [];
+		$code = 200;
+		fake_http( static function ( string $url, array $args ) use ( &$sent, &$code, $id ): array {
+			$sent[] = [ $url, $args ];
+			return str_contains( $url, 'oauth2' )
+				? [ 200, [ 'access_token' => 'tok' ] ]
+				: [ $code, 200 === $code ? [ 'rows' => [ [ 'keys' => [ get_permalink( $id ) ], 'clicks' => 3, 'impressions' => 40, 'position' => 11.23 ] ] ] : [ 'error' => [ 'message' => 'no access' ] ] ];
+		} );
+		Shortsmith\Search_Console::daily();
+		check( 'nothing is sent without a key', $sent, [] );
+		Settings::save( Settings::sanitize( [ 'gsc_key' => str_replace( "\n", '', wp_json_encode( [ 'client_email' => 'a@b.c', 'private_key' => $private ], JSON_PRETTY_PRINT ) ), 'gsc_site' => 'sc-domain:example.com' ] + Settings::all() ) );
+		Shortsmith\Search_Console::daily();
+		parse_str( $sent[0][1]['body'], $form );
+		[ $head, $claims, $signature ] = explode( '.', $form['assertion'] );
+		$decode = static fn( string $s ) => base64_decode( strtr( $s, '-_', '+/' ) );
+		check( 'the request is signed by the key', openssl_verify( "{$head}.{$claims}", $decode( $signature ), openssl_pkey_get_details( $pair )['key'], OPENSSL_ALGO_SHA256 ), 1 );
+		check( 'read-only access', json_decode( $decode( $claims ), true )['scope'], 'https://www.googleapis.com/auth/webmasters.readonly' );
+		check( 'the property is in the address', [ str_contains( $sent[1][0], '/sites/sc-domain%3Aexample.com/searchAnalytics/query' ), $sent[1][1]['headers']['Authorization'] ], [ true, 'Bearer tok' ] );
+		$numbers = [ 'clicks' => 3, 'impressions' => 40, 'position' => 11.2 ];
+		check( 'numbers per article', Shortsmith\Search_Console::stored()['posts'], [ $id => $numbers ] );
+		wp_set_current_user( 1 );
+		check( 'shown with the article', str_contains( Admin::lang_badge( 'id', $id ), '3 clicks, 40 impressions, position 11.2' ), true );
+		$code = 403;
+		add_filter( 'pre_wp_mail', '__return_true' );
+		Shortsmith\Search_Console::daily();
+		$stored = Shortsmith\Search_Console::stored();
+		check( 'an error keeps the last numbers', [ str_contains( $stored['error'], 'no access' ), $stored['posts'] ], [ true, [ $id => $numbers ] ] );
+		Settings::save( [ 'gsc_key' => '' ] + Settings::all() );
+		break;
+
 	case 'cleanup':
 		$old  = gmdate( 'Y-m-d H:i:s', time() - 5 * YEAR_IN_SECONDS );
 		$data = [ 'created_at' => $old, 'payload' => '{}', 'payload_pruned_at' => $old ];

@@ -19,7 +19,7 @@ class Error_Tracker {
 	private const ALSO = [ 'output_invalid', 'job_save_failed', 'term_failed' ];
 
 	/** Expected problems of a video, the server, or the settings. A PHP error (TypeError etc.) in them is still sent. */
-	private const EXPECTED = [ 'config_missing', 'mail_failed', 'transcript_failed', 'title_card_failed' ];
+	private const EXPECTED = [ 'config_missing', 'mail_failed', 'transcript_failed', 'title_card_failed', 'search_console_failed' ];
 
 	public static function boot(): void {
 		register_shutdown_function( [ self::class, 'on_shutdown' ] );
