@@ -2,6 +2,21 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.25.0] - 2026-12-31
+
+### Added
+- **"Create article from this result"** on a video with a dry-run result publishes that text without using AI tokens again.
+- **"Create anyway"** on a video marked as a duplicate creates its article. It uses the text that is already written, if there is any.
+- **Search Console** (Settings > Search Console), off until you add a service account key. Each article shows its Google clicks, impressions, and position of the last 28 days, and a list on the Videos page shows the articles at position 8 to 20. Updated once a day.
+- "Dismiss title change" removes the "Video changed" badge, which used to stay forever.
+
+### Changed
+- **A Short that was uploaded again is recognized before the AI writes**, by comparing its transcript with those of the last 200 videos with an article. Transcripts with different numbers never count as the same.
+
+### Fixed
+- The heartbeat reported a successful run when the YouTube list could not be read and the run continued in a new request.
+- Two requests right after an update could run the database migrations at the same time.
+
 ## [0.24.1] - 2026-12-31
 
 ### Changed

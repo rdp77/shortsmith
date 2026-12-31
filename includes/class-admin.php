@@ -60,6 +60,10 @@ class Admin {
 			$live  = in_array( $st, [ 'publish', 'private' ], true );
 			$html .= self::article_link( (string) ( $live ? get_permalink( $post_id ) : get_preview_post_link( $post_id ) ), $live ? 'View' : 'Preview', $lang );
 		}
+		$search = Search_Console::enabled() ? Search_Console::stored()['posts'][ $post_id ] ?? null : null;
+		if ( $search ) {
+			$html .= '<div class="ss-sub ss-article__terms"><strong>Google, 28 days:</strong> ' . esc_html( Search_Console::text( $search ) ) . '</div>';
+		}
 		return '<div class="ss-article">' . $html . self::term_line( 'Categories', $post_id, 'category' ) . self::term_line( 'Tags', $post_id, 'post_tag' ) . '</div>';
 	}
 
@@ -83,7 +87,7 @@ class Admin {
 		add_filter( 'plugin_row_meta', [ self::class, 'row_meta' ], 10, 2 );
 		add_filter( 'plugin_action_links_' . plugin_basename( SHORTSMITH_FILE ), [ self::class, 'action_links' ] );
 
-		foreach ( [ 'save_settings', 'to_draft', 'release', 'save_transcript', 'mark_type' ] as $action ) {
+		foreach ( [ 'save_settings', 'to_draft', 'release', 'save_transcript', 'mark_type', 'dismiss_change' ] as $action ) {
 			add_action( 'admin_post_shortsmith_' . $action, [ self::class, 'handle_' . $action ] );
 		}
 	}
@@ -295,6 +299,14 @@ class Admin {
 		self::back( 'shortsmith', $saved ? 'Transcript saved. Click "Create article" to process it.' : 'The transcript was not saved: the video was not found or the database refused it.' );
 	}
 
+	/** The admin looked at the new video title. The next change is flagged again. */
+	public static function handle_dismiss_change(): void {
+		self::guard();
+		global $wpdb;
+		$done = $wpdb->update( Db::table( 'videos' ), [ 'remote_state' => 'ok', 'updated_at' => Db::now() ], [ 'video_id' => Ajax::video_id(), 'remote_state' => 'changed' ] );
+		self::back( 'shortsmith', $done ? 'The title change was dismissed.' : 'Nothing was changed: this video has no title change.' );
+	}
+
 	/* ---------- Shared components ---------- */
 
 	private static function hero( string $title, string $subtitle ): void {
@@ -465,7 +477,32 @@ class Admin {
 		}
 		echo '</tbody></table></div>';
 		self::pager( $total, $per, $paged, [ 'page' => 'shortsmith', 'group' => $group ] );
-		echo '</div></div></div>';
+		echo '</div></div>';
+		self::search_card();
+		echo '</div>';
+	}
+
+	/** Articles that an update helps the most, from Search Console. */
+	private static function search_card(): void {
+		if ( ! Search_Console::enabled() ) {
+			return;
+		}
+		$data  = Search_Console::stored();
+		$posts = array_filter( Search_Console::close_to_top( $data['posts'] ), static fn( $id ) => 'publish' === get_post_status( $id ), ARRAY_FILTER_USE_KEY );
+		echo '<div class="ss-card"><div class="ss-card__head"><h2>Close to the top in Google</h2><span class="ss-help">' . esc_html( $data['at'] ? 'Updated ' . wp_date( 'd M Y H:i', $data['at'] ) : 'Not updated yet' ) . '</span></div>';
+		echo '<p class="ss-help">Articles at position 8 to 20 in the last 28 days, most impressions first. Improving these brings the most extra visitors.</p>';
+		if ( '' !== $data['error'] ) {
+			echo '<div class="ss-note">' . esc_html( 'The last update failed: ' . $data['error'] ) . '</div>';
+		}
+		if ( ! $posts ) {
+			echo '<p class="ss-muted">' . ( $data['at'] ? 'No article is at position 8 to 20 with at least 10 impressions.' : 'The numbers are updated once a day. To get them now, use "Test Search Console" in Settings.' ) . '</p></div>';
+			return;
+		}
+		echo '<ul class="ss-search-list">';
+		foreach ( $posts as $id => $numbers ) {
+			echo '<li><a href="' . esc_url( (string) get_edit_post_link( $id ) ) . '">' . esc_html( get_the_title( $id ) ) . '</a><div class="ss-sub">' . esc_html( Search_Console::text( $numbers ) ) . '</div></li>';
+		}
+		echo '</ul></div>';
 	}
 
 	private static function video_row( array $r, array $targets ): void {
@@ -554,12 +591,23 @@ class Admin {
 
 		echo '<td data-label="Actions"><div class="ss-actions-col">';
 		if ( Ajax::can_process( $status, $posts ) ) {
-			self::job_button( $vid, 'Create article (AI)', [ 'mode' => 'ai' ], true );
+			$ready = 'dryrun' === $status && ! empty( $r['payload'] );
+			if ( $ready ) {
+				self::job_button( $vid, 'Create article from this result', [ 'mode' => 'saved' ], true, 'Uses the text of the dry-run, without new AI tokens.' );
+			}
+			if ( 'duplicate' === $status ) {
+				self::job_button( $vid, 'Create anyway', [ 'mode' => 'anyway' ], false, 'Creates the article although it is similar to another one. Uses the text that is already written, if there is any.' );
+			}
+			self::job_button( $vid, 'Create article (AI)', [ 'mode' => 'ai' ], ! $ready );
 			self::job_button( $vid, 'Create article without AI', [ 'mode' => 'plain' ] );
 			self::job_button( $vid, 'Dry-run', [ 'mode' => 'ai', 'dry' => '1' ] );
 		}
 		if ( $has_article ) {
 			self::release_forms( $vid, Publisher::drafts( $posts ) );
+		}
+		if ( 'changed' === $r['remote_state'] ) {
+			self::form_open( 'dismiss_change' );
+			echo '<input type="hidden" name="video_id" value="' . esc_attr( $vid ) . '"><button class="button button-small" title="Removes the Video changed badge. The articles stay as they are.">Dismiss title change</button></form>';
 		}
 		self::mark_type_form( $vid, 'skipped' === $status, (bool) $posts );
 		if ( in_array( $status, [ 'published', 'scheduled' ], true ) ) {
@@ -827,6 +875,13 @@ class Admin {
 				'Uses the provider and key currently in the form, no need to save first.',
 				'<div class="ss-test__row"><button type="button" class="button button-primary" data-ss-test="test_ai" data-mode="ping">Test AI connection</button> <span class="ss-help">Fast and cheap: only a short text.</span></div>'
 				. '<div class="ss-test__row"><input type="text" name="test_video_id" aria-label="Video ID" placeholder="Video ID (empty = latest video)" data-ss-video> <button type="button" class="button" data-ss-test="test_ai" data-mode="video">Test with a video</button> <span class="ss-help">Fetches the Supadata transcript, then makes a real AI call (uses credits and tokens). Nothing is saved.</span></div>'
+			);
+		}
+		if ( 'search' === $sec ) {
+			self::test_box(
+				'Test Search Console',
+				'Reads the last 28 days with the key and property in the form.',
+				'<div class="ss-test__row"><button type="button" class="button button-primary" data-ss-test="test_search">Test Search Console</button></div>'
 			);
 		}
 		if ( 'notify' === $sec ) {

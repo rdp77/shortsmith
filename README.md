@@ -4,7 +4,7 @@ A personal WordPress plugin that turns **your own YouTube Shorts** into two arti
 
 - PHP 8.1+, WordPress 6.0+
 - GD with FreeType and WebP for the title cards (without it, the YouTube thumbnail is used)
-- No OAuth: static API keys only (YouTube Data API, Supadata, and an OpenAI-compatible endpoint such as Gemini or OpenAI)
+- No login flow: static keys only (YouTube Data API, Supadata, an OpenAI-compatible endpoint such as Gemini or OpenAI, and optionally a Google service account for Search Console)
 
 > The admin UI is in English. Button and menu labels below are quoted exactly as they appear.
 
@@ -39,7 +39,7 @@ Set the **heartbeat URL** to an external monitor (e.g. an UptimeRobot heartbeat)
 - Fill in the **Supadata API key** in the Transcript tab. Transcripts are fetched via `GET /v1/transcript`, **stored in the database** once per video, then used by the AI or published directly.
 - `auto` mode uses YouTube captions and falls back to Supadata AI transcription when none exist; `native` uses captions only (1 credit); `generate` always uses AI (2 credits per minute).
 - **Enable AI** (AI tab): when disabled, the transcript becomes a single article in the video's language, with no FAQ and no translation.
-- On the **Videos** page, each video can be processed directly: "Create article (AI)", "Create article without AI", or "Dry-run".
+- On the **Videos** page, each video can be processed directly: "Create article (AI)", "Create article without AI", or "Dry-run". After a dry-run, "Create article from this result" publishes that text without using the AI again. A video marked as a duplicate has "Create anyway".
 - **Minimum length standard** (default 600 words, never below 300 for SEO): the AI is asked to reach it, with one automatic rewrite if it falls short. Output that is still too short is saved as a draft.
 
 ## Multiple languages and filling in missing ones
@@ -60,6 +60,16 @@ Set the **heartbeat URL** to an external monitor (e.g. an UptimeRobot heartbeat)
 ## IndexNow
 
 New and updated articles are sent to [IndexNow](https://www.indexnow.org/) (Bing, Yandex, and others, not Google) about a minute after publishing. The plugin answers the key file URL itself, so no file is written to the site root. It needs permalinks other than Plain. Turn it off under **Settings > Schedule and publishing** when another plugin already does this; Rank Math and Yoast Premium are detected automatically.
+
+## Search Console (optional)
+
+Shows Google clicks, impressions, and average position of the last 28 days per article, and lists the articles at position 8 to 20, where an improvement helps the most.
+
+1. In Google Cloud, enable the **Google Search Console API**, create a service account, and create a JSON key for it.
+2. In Search Console, open **Settings > Users and permissions** and add the email address of the service account. **Restricted** is enough.
+3. In **Settings > Search Console**, paste the whole JSON file, enter the property if it is not the address of this site (`sc-domain:example.com` for a domain property), click **Test Search Console**, and save.
+
+The numbers are updated once a day and are about 3 days behind, like in Search Console itself. The key can only read, and it is stored encrypted.
 
 ## Polylang
 
@@ -103,7 +113,9 @@ flowchart TD
     QU --> T["1. Fetch transcript via Supadata<br/>(stored in DB once per video)"]
     T --> TC{"Transcript needed<br/>but missing?"}
     TC -- Yes --> NT["Status: needs_transcript"]
-    TC -- No --> G{"AI enabled?"}
+    TC -- No --> RE{"Same transcript as a<br/>video with an article?"}
+    RE -- Yes --> DU
+    RE -- No --> G{"AI enabled?"}
 
     G -- Yes --> AI["2. AI writes the first language from the transcript,<br/>then one call per other language"]
     AI --> QA{"Quality gate"}

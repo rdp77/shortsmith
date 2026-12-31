@@ -32,6 +32,12 @@ class Pipeline {
 	/** Step of the current video, so the log tells which one failed. */
 	private string $step = '';
 
+	/** Whether an earlier request of this job could not read the YouTube list. */
+	private bool $list_failed = false;
+
+	/** '' = write the article, saved = use the stored result, anyway = the same, or write it, and allow a duplicate. */
+	private string $mode = '';
+
 	private Publisher $publisher;
 	private Article_Writer $writer;
 
@@ -48,9 +54,12 @@ class Pipeline {
 	 * @param int       $limit  Videos left for this run (continuation). 0 = "max videos per run" setting.
 	 * @param string    $since  UTC start of the run this request continues ('' = new run). Failed videos
 	 *                          retried earlier in the same run are not picked up again.
+	 * @param string    $mode   See $mode. Only for one video.
 	 * @return array<string,int> stats per status.
 	 */
-	public function run( bool $dry = false, string $only = '', ?bool $use_ai = null, int $limit = 0, string $since = '' ): array {
+	public function run( bool $dry = false, string $only = '', ?bool $use_ai = null, int $limit = 0, string $since = '', string $mode = '' ): array {
+		$this->mode = $mode;
+
 		$fresh = '' === $only && '' === $since;
 		if ( $fresh ) {
 			update_option( 'shortsmith_last_attempt', time(), false ); // Proof the cron fired, whether or not it succeeds.
@@ -61,10 +70,10 @@ class Pipeline {
 			$dry,
 			$only,
 			function ( array &$stats ) use ( $dry, $only, $use_ai, $limit, $since, $fresh ): bool {
-				$ai_now = $use_ai ?? ! empty( Settings::get( 'ai_enabled' ) );
-				Logger::info( 'run_start', ( $dry ? 'Dry-run' : 'Run' ) . ( $only ? " for video {$only}" : '' ) . ( '' !== $since ? ' (continued)' : '' ) . ( $ai_now ? ' (with AI)' : ' (without AI)' ) . ' started.' );
+				$how = [ 'saved' => ' (dry-run result)', 'anyway' => ' (duplicate allowed)' ][ $this->mode ] ?? ( $this->with_ai( [], $use_ai ) ? ' (with AI)' : ' (without AI)' );
+				Logger::info( 'run_start', ( $dry ? 'Dry-run' : 'Run' ) . ( $only ? " for video {$only}" : '' ) . ( '' !== $since ? ' (continued)' : '' ) . $how . ' started.' );
 
-				$ok = true;
+				$ok = ! $this->list_failed;
 				if ( $fresh ) {
 					Progress::merge( [ 'message' => 'Fetching the YouTube upload list and detecting new videos...' ] );
 					$found     = []; // Only fetch() reports these counts.
@@ -82,9 +91,9 @@ class Pipeline {
 				Progress::merge( [ 'total' => count( $queue ), 'message' => $queue ? 'Processing the queue...' : 'No videos to process.' ] );
 
 				// Reading the queue is no progress: keep the number of starts, or a job that always dies would restart forever.
-				$this->checkpoint( [ 'since' => '' === $only ? $start : '', 'video_limit' => count( $queue ), 'attempts' => max( 1, $this->starts ) ] );
+				$this->checkpoint( [ 'since' => '' === $only ? $start : '', 'video_limit' => count( $queue ), 'failed' => $ok ? 0 : 1, 'attempts' => max( 1, $this->starts ) ] );
 				foreach ( $queue as $i => $row ) {
-					if ( $ai_now && Usage::exceeded() ) {
+					if ( ! $this->saved_result( $row ) && $this->with_ai( $row, $use_ai ) && Usage::exceeded() ) {
 						$this->budget_notice( count( $queue ) - $i );
 						break;
 					}
@@ -198,7 +207,8 @@ class Pipeline {
 			$this->started = false;
 			return false;
 		}
-		$this->starts = (int) $job['attempts'];
+		$this->starts      = (int) $job['attempts'];
+		$this->list_failed = (bool) $job['failed'];
 		$this->writer->drafts = (array) json_decode( (string) $job['drafts'], true );
 		if ( $this->starts <= self::MAX_STARTS ) {
 			return true;
@@ -299,10 +309,25 @@ class Pipeline {
 		return null;
 	}
 
+	/** A video that continues with its stored result keeps the choice made for it. */
+	private function with_ai( array $row, ?bool $use_ai ): bool {
+		if ( null === $use_ai && '' !== $this->mode && ! empty( $row['ai_mode'] ) ) {
+			return 'ai' === $row['ai_mode'];
+		}
+		return $use_ai ?? ! empty( Settings::get( 'ai_enabled' ) );
+	}
+
+	/** @return array{0:array<string,array>,1:string,2:array}|null Same shape as ai_articles(), null = the article must be written. */
+	private function saved_result( array $row ): ?array {
+		$articles = '' !== $this->mode ? array_filter( (array) json_decode( (string) $row['payload'], true ), 'is_array' ) : [];
+		return $articles ? [ $articles, (string) $row['model'], [] ] : null;
+	}
+
 	/** @return string New video status, or "paused". */
 	private function process( array $row, bool $dry, ?bool $use_ai ): string {
-		$ai            = $use_ai ?? ! empty( Settings::get( 'ai_enabled' ) );
-		$this->writer->retries = ! $dry;
+		$ai = $this->with_ai( $row, $use_ai );
+
+		$this->writer->retries = ! $dry && '' === $this->mode; // A retry would not know the mode.
 
 		$adopted = Post_Sync::adopt( $row );
 		if ( null !== $adopted ) {
@@ -338,10 +363,19 @@ class Pipeline {
 			return 'needs_transcript';
 		}
 
+		$saved = $this->saved_result( $row );
+		if ( ! $saved && 'anyway' !== $this->mode ) { // Before the AI spends tokens on it.
+			$this->step = 'duplicate_check';
+			$dupe       = ( new Duplicate_Detector() )->same_transcript( $vid, $transcript['text'] );
+			if ( $dupe > 0 ) {
+				return $this->duplicate( $row, $dupe, 'The video says almost the same as the video of' );
+			}
+		}
+
 		$this->step = $ai ? 'generate_ai' : 'build_plain';
 		Progress::merge( [ 'message' => ( $ai ? '[2/3] AI is writing the article from the transcript: ' : '[2/3] Building the article from the transcript (without AI): ' ) . $label ] );
 		$min = Settings::min_words();
-		[ $articles, $model, $failed ] = $ai ? $this->ai_articles( $row, $transcript, $min ) : $this->plain_article( $row, $transcript );
+		[ $articles, $model, $failed ] = $saved ?? ( $ai ? $this->ai_articles( $row, $transcript, $min ) : $this->plain_article( $row, $transcript ) );
 
 		// Failing the gate = draft, not an error.
 		$this->step = 'quality_gate';
@@ -350,11 +384,9 @@ class Pipeline {
 
 		$this->step = 'duplicate_check';
 		$first      = reset( $articles );
-		$dupe       = ( new Duplicate_Detector() )->similar_post( $first['title'], $first['slug'] );
+		$dupe       = 'anyway' === $this->mode ? 0 : ( new Duplicate_Detector() )->similar_post( $first['title'], $first['slug'] );
 		if ( $dupe > 0 ) {
-			$this->update( $id, [ 'status' => 'duplicate', 'error' => "Similar to post #{$dupe}." ] );
-			Logger::warning( 'duplicate_content', "The generated article is similar to post #{$dupe}, so it was not published.", $vid );
-			return 'duplicate';
+			return $this->duplicate( $row, $dupe, 'The generated article is similar to' );
 		}
 
 		$missing = array_filter( [ self::failed_languages_note( $failed, $dry ) ] );
@@ -379,6 +411,12 @@ class Pipeline {
 			Logger::warning( 'languages_failed', $note, $vid, [ 'posts' => $res['posts'] ] );
 		}
 		return $res['status'];
+	}
+
+	private function duplicate( array $row, int $post_id, string $why ): string {
+		$this->update( (int) $row['id'], [ 'status' => 'duplicate', 'error' => "{$why} post #{$post_id}." ] );
+		Logger::warning( 'duplicate_content', "{$why} post #{$post_id}, so no article was created. Use \"Create anyway\" if it is a different topic.", (string) $row['video_id'] );
+		return 'duplicate';
 	}
 
 	/**
@@ -443,8 +481,8 @@ class Pipeline {
 		$limited  = 429 === (int) $e->getCode();
 		$attempts = (int) $row['attempts'] + ( $limited ? 0 : 1 );
 		$retry    = $this->writer->plan_retry( $vid, $e );
-		// "failed" puts the video in the queue. A dry-run must not do that to a video that was not in it.
-		$status = $dry && ! in_array( $row['status'], [ 'pending', 'processing', 'failed' ], true ) ? $row['status'] : 'failed';
+		// "failed" puts the video in the queue. A dry-run must not do that to a video that was not in it, and a general run does not know the mode.
+		$status = ( $dry || '' !== $this->mode ) && ! in_array( $row['status'], [ 'pending', 'processing', 'failed' ], true ) ? $row['status'] : 'failed';
 		$this->update( (int) $row['id'], [ 'status' => $status, 'attempts' => $attempts, 'error' => mb_substr( "[{$this->step}] " . $e->getMessage(), 0, 500 ) ] );
 		Logger::error(
 			'process_failed',

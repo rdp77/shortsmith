@@ -38,8 +38,24 @@ class Migrator {
 		self::run();
 	}
 
-	/** @return string[] migrations run just now. */
+	/** @return string[] migrations run just now. Empty when another request is already running them. */
 	public static function run(): array {
+		global $wpdb;
+		$lock = 'shortsmith_' . md5( DB_NAME . $wpdb->prefix ); // Database locks are shared by the whole server.
+		if ( '0' === $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK( %s, 0 )', $lock ) ) ) {
+			return [];
+		}
+		try {
+			// Read again: another request may have finished them just now.
+			wp_cache_delete( self::OPTION_APPLIED, 'options' );
+			wp_cache_delete( 'notoptions', 'options' );
+			return self::run_pending();
+		} finally {
+			$wpdb->query( $wpdb->prepare( 'SELECT RELEASE_LOCK( %s )', $lock ) );
+		}
+	}
+
+	private static function run_pending(): array {
 		$applied = self::applied();
 		$ran     = [];
 
