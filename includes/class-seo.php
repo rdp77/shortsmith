@@ -22,15 +22,12 @@ class Seo {
 			return [];
 		}
 
-		$faq = json_decode( (string) get_post_meta( $id, '_shortsmith_faq', true ), true );
-
 		// Upload date and duration come from the plugin table (rows are never deleted, so old posts work too).
-		global $wpdb;
-		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT title, published_at, duration_seconds FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', $vid ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
+		$row = Db::video( $vid, 'title, published_at, duration_seconds' );
 
 		return array_filter(
 			[
-				'faq'   => Schema::faq( is_array( $faq ) ? $faq : [] ),
+				'faq'   => Schema::faq( Publisher::read_faq( (string) get_post_field( 'post_content', $id, 'raw' ) ) ),
 				'video' => Schema::video(
 					[
 						'video_id'     => $vid,

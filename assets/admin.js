@@ -585,7 +585,7 @@
 	// Fetch the Supadata transcript for one video.
 	document.addEventListener('click', function (e) {
 		var b = e.target.closest('[data-ss-transcript]');
-		if (!b) { return; }
+		if (!b || (b.dataset.confirm && !confirm(b.dataset.confirm))) { return; }
 		var old = b.textContent;
 		b.disabled = true;
 		b.textContent = 'Fetching...';

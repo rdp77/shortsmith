@@ -203,8 +203,8 @@ class Admin {
 	public static function handle_to_draft(): void {
 		self::guard();
 		global $wpdb;
-		$vid = sanitize_text_field( wp_unslash( $_POST['video_id'] ?? '' ) );
-		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', $vid ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
+		$vid = Ajax::video_id();
+		$row = Db::video( $vid );
 		if ( $row ) {
 			self::unpublish( Languages::posts_map( $row ) );
 			$wpdb->update( Db::table( 'videos' ), [ 'status' => 'drafted', 'updated_at' => Db::now() ], [ 'video_id' => $vid ] );
@@ -216,10 +216,9 @@ class Admin {
 	/** Publish or schedule the draft articles of one video, for example after a wrong quality gate result. */
 	public static function handle_release(): void {
 		self::guard();
-		global $wpdb;
-		$vid      = sanitize_text_field( wp_unslash( $_POST['video_id'] ?? '' ) );
+		$vid      = Ajax::video_id();
 		$schedule = ! empty( $_POST['schedule'] );
-		$row      = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', $vid ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
+		$row      = Db::video( $vid );
 		$drafts   = $row && in_array( $row['status'], Post_Sync::SYNCED, true ) ? Publisher::drafts( Languages::posts_map( $row ) ) : [];
 		if ( ! $drafts ) {
 			self::back( 'shortsmith', 'Nothing was changed: this video has no draft articles.' );
@@ -253,9 +252,9 @@ class Admin {
 	public static function handle_mark_type(): void {
 		self::guard();
 		global $wpdb;
-		$vid      = sanitize_text_field( wp_unslash( $_POST['video_id'] ?? '' ) );
+		$vid      = Ajax::video_id();
 		$is_short = ! empty( $_POST['is_short'] );
-		$row      = $wpdb->get_row( $wpdb->prepare( 'SELECT status, posts_json, post_id_id, post_id_en FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', $vid ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
+		$row      = Db::video( $vid, 'status, posts_json, post_id_id, post_id_en' );
 		if ( ! $row || $is_short !== ( 'skipped' === $row['status'] ) ) {
 			self::back( 'shortsmith', 'The video type was not changed: the video was not found or is already marked.' );
 		}
@@ -286,14 +285,14 @@ class Admin {
 	public static function handle_save_transcript(): void {
 		self::guard();
 		global $wpdb;
-		$vid = sanitize_text_field( wp_unslash( $_POST['video_id'] ?? '' ) );
+		$vid = Ajax::video_id();
 		$txt = sanitize_textarea_field( wp_unslash( $_POST['transcript'] ?? '' ) );
-		$wpdb->update(
+		$saved = $wpdb->update(
 			Db::table( 'videos' ),
 			[ 'transcript' => $txt, 'transcript_source' => 'manual', 'transcript_at' => Db::now(), 'updated_at' => Db::now() ],
 			[ 'video_id' => $vid ]
 		);
-		self::back( 'shortsmith', 'Transcript saved. Click "Create article" to process it.' );
+		self::back( 'shortsmith', $saved ? 'Transcript saved. Click "Create article" to process it.' : 'The transcript was not saved: the video was not found or the database refused it.' );
 	}
 
 	/* ---------- Shared components ---------- */
@@ -470,17 +469,24 @@ class Admin {
 	}
 
 	private static function video_row( array $r, array $targets ): void {
-		$vid         = (string) $r['video_id'];
-		$status      = (string) $r['status'];
-		$transcript  = trim( (string) ( $r['transcript'] ?? '' ) );
-		$t_words     = $transcript ? Quality_Gate::word_count( $transcript ) : 0;
-		$posts       = Languages::posts_map( $r );
-		$processable = Ajax::can_process( $status, $posts );
-		$missing     = $posts ? Languages::missing( $targets, $posts ) : [];
+		$posts = Languages::posts_map( $r );
+		echo '<tr class="ss-tr" data-key="' . esc_attr( $r['video_id'] ) . '">';
+		self::cell_video( $r );
+		self::cell_status( $r );
+		self::cell_transcript( $r );
+		self::cell_articles( $posts, $targets );
+		self::cell_ai( $r );
+		self::cell_actions( $r, $posts, $targets );
+		echo '</tr>';
+		self::detail_row( $r, Ajax::can_process( (string) $r['status'], $posts ) );
+	}
 
-		echo '<tr class="ss-tr" data-key="' . esc_attr( $vid ) . '">';
+	private static function transcript( array $r ): string {
+		return trim( (string) ( $r['transcript'] ?? '' ) );
+	}
 
-		// Video.
+	private static function cell_video( array $r ): void {
+		$vid = (string) $r['video_id'];
 		echo '<td data-label="Video"><div class="ss-vcell"><a class="ss-vthumb" tabindex="-1" aria-hidden="true" href="' . esc_url( Youtube::shorts_url( $vid ) ) . '" target="_blank" rel="noopener"><img src="' . esc_url( "https://i.ytimg.com/vi/{$vid}/mqdefault.jpg" ) . '" alt="" loading="lazy" decoding="async" width="56" height="56"></a>';
 		echo '<div class="ss-vinfo"><a class="ss-vtitle" href="' . esc_url( Youtube::shorts_url( $vid ) ) . '" target="_blank" rel="noopener">' . esc_html( $r['title'] ?: $vid ) . '</a>';
 		echo '<div class="ss-vmeta"><code>' . esc_html( $vid ) . '</code>';
@@ -491,11 +497,12 @@ class Admin {
 			echo '<span>' . esc_html( wp_date( 'd M Y', strtotime( $r['published_at'] . ' UTC' ) ) ) . '</span>';
 		}
 		echo '</div></div></div></td>';
+	}
 
-		// Status.
-		echo '<td data-label="Status"><div class="ss-badges">' . self::status_badge( $status ); // phpcs:ignore WordPress.Security.EscapeOutput
+	private static function cell_status( array $r ): void {
+		echo '<td data-label="Status"><div class="ss-badges">' . self::status_badge( (string) $r['status'] ); // phpcs:ignore WordPress.Security.EscapeOutput
 		if ( '' !== (string) $r['ai_mode'] ) {
-			echo self::badge( 'ai' === $r['ai_mode'] ? 'AI' : 'No AI', 'ai' === $r['ai_mode'] ? 'info' : 'neutral' ); // phpcs:ignore WordPress.Security.EscapeOutput
+			echo 'ai' === $r['ai_mode'] ? self::badge( 'AI', 'info' ) : self::badge( 'No AI' ); // phpcs:ignore WordPress.Security.EscapeOutput
 		}
 		if ( 'ok' !== $r['remote_state'] ) {
 			echo self::badge( 'Video ' . $r['remote_state'], 'danger' ); // phpcs:ignore WordPress.Security.EscapeOutput
@@ -508,27 +515,29 @@ class Admin {
 			echo '<div class="ss-note">' . esc_html( (string) $r['error'] ) . '</div>';
 		}
 		echo '</td>';
+	}
 
-		// Transcript.
+	private static function cell_transcript( array $r ): void {
+		$words = Quality_Gate::word_count( self::transcript( $r ) );
 		echo '<td data-label="Transcript">';
-		if ( $t_words ) {
-			echo self::badge( $t_words . ' words' . ( $r['transcript_lang'] ? ' · ' . $r['transcript_lang'] : '' ), 'success' ) . '<div class="ss-sub">' . esc_html( (string) ( $r['transcript_source'] ?: '-' ) ) . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput
+		if ( $words ) {
+			echo self::badge( $words . ' words' . ( $r['transcript_lang'] ? ' · ' . $r['transcript_lang'] : '' ), 'success' ) . '<div class="ss-sub">' . esc_html( (string) ( $r['transcript_source'] ?: '-' ) ) . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput
 		} else {
 			echo self::badge( 'None yet', 'warn' ); // phpcs:ignore WordPress.Security.EscapeOutput
 		}
 		echo '</td>';
+	}
 
-		// Articles per language.
+	private static function cell_articles( array $posts, array $targets ): void {
 		echo '<td data-label="Articles"><div class="ss-langs">';
-		if ( $posts || $missing ) {
-			foreach ( array_values( array_unique( array_merge( $targets, array_keys( $posts ) ) ) ) as $code ) {
-				echo self::lang_badge( (string) $code, (int) ( $posts[ $code ] ?? 0 ) ); // phpcs:ignore WordPress.Security.EscapeOutput
-			}
+		foreach ( $posts ? array_unique( array_merge( $targets, array_keys( $posts ) ) ) : [] as $code ) {
+			echo self::lang_badge( (string) $code, (int) ( $posts[ $code ] ?? 0 ) ); // phpcs:ignore WordPress.Security.EscapeOutput
 		}
 		echo $posts ? '' : '<span class="ss-muted">-</span>';
 		echo '</div></td>';
+	}
 
-		// AI and tokens.
+	private static function cell_ai( array $r ): void {
 		echo '<td data-label="AI and tokens">';
 		if ( '' !== (string) $r['model'] ) {
 			echo '<div>' . esc_html( $r['model'] ) . '</div><div class="ss-sub">' . (int) $r['tokens_in'] . ' / ' . (int) $r['tokens_out'] . ' tokens</div>';
@@ -536,59 +545,95 @@ class Admin {
 			echo '<span class="ss-muted">-</span>';
 		}
 		echo '</td>';
+	}
 
-		// Actions.
+	private static function cell_actions( array $r, array $posts, array $targets ): void {
+		$vid         = (string) $r['video_id'];
+		$status      = (string) $r['status'];
+		$has_article = $posts && in_array( $status, Post_Sync::SYNCED, true );
+
 		echo '<td data-label="Actions"><div class="ss-actions-col">';
-		if ( $processable ) {
-			echo '<button type="button" class="button button-primary button-small" data-ss-process data-video="' . esc_attr( $vid ) . '" data-mode="ai">Create article (AI)</button>';
-			echo '<button type="button" class="button button-small" data-ss-process data-video="' . esc_attr( $vid ) . '" data-mode="plain">Create article without AI</button>';
-			echo '<button type="button" class="button button-small" data-ss-process data-video="' . esc_attr( $vid ) . '" data-mode="ai" data-dry="1">Dry-run</button>';
+		if ( Ajax::can_process( $status, $posts ) ) {
+			self::job_button( $vid, 'Create article (AI)', [ 'mode' => 'ai' ], true );
+			self::job_button( $vid, 'Create article without AI', [ 'mode' => 'plain' ] );
+			self::job_button( $vid, 'Dry-run', [ 'mode' => 'ai', 'dry' => '1' ] );
 		}
-		$drafts = in_array( $status, Post_Sync::SYNCED, true ) ? Publisher::drafts( $posts ) : [];
-		if ( $drafts ) {
-			$langs = strtoupper( implode( ', ', array_keys( $drafts ) ) );
-			self::form_open( 'release' );
-			echo '<input type="hidden" name="video_id" value="' . esc_attr( $vid ) . '"><button class="button button-small button-primary" data-confirm="' . esc_attr( "Publish the draft articles ({$langs}) on the site now?" ) . '">Publish now (' . esc_html( $langs ) . ')</button></form>';
-			self::form_open( 'release' );
-			echo '<input type="hidden" name="video_id" value="' . esc_attr( $vid ) . '"><input type="hidden" name="schedule" value="1"><button class="button button-small" title="Uses the next free slot from Settings > Schedule and publishing.">Schedule (' . esc_html( $langs ) . ')</button></form>';
+		if ( $has_article ) {
+			self::release_forms( $vid, Publisher::drafts( $posts ) );
 		}
-		$skipped = 'skipped' === $status;
-		$confirm = $posts && ! $skipped ? ' data-confirm="The articles of this video will be moved to draft and will no longer show on the site. Continue?"' : '';
-		self::form_open( 'mark_type' );
-		echo '<input type="hidden" name="video_id" value="' . esc_attr( $vid ) . '"><input type="hidden" name="is_short" value="' . ( $skipped ? '1' : '0' ) . '"><button class="button button-small"' . $confirm . '>' . ( $skipped ? 'Mark as a Short' : 'Mark as not a Short' ) . '</button></form>'; // phpcs:ignore WordPress.Security.EscapeOutput
+		self::mark_type_form( $vid, 'skipped' === $status, (bool) $posts );
 		if ( in_array( $status, [ 'published', 'scheduled' ], true ) ) {
 			self::form_open( 'to_draft' );
 			echo '<input type="hidden" name="video_id" value="' . esc_attr( $vid ) . '"><button class="button button-small">Move to draft</button></form>';
 		}
-		if ( $missing && in_array( $status, [ 'published', 'scheduled', 'drafted' ], true ) ) {
-			echo '<button type="button" class="button button-small button-primary" data-ss-process data-mode="complete" data-video="' . esc_attr( $vid ) . '" data-langs="' . esc_attr( implode( ',', $missing ) ) . '">Create missing languages (' . esc_html( strtoupper( implode( ', ', $missing ) ) ) . ')</button>';
+		$missing = Languages::missing( $targets, $posts );
+		if ( $has_article && $missing ) {
+			self::job_button( $vid, 'Create missing languages (' . strtoupper( implode( ', ', $missing ) ) . ')', [ 'mode' => 'complete', 'langs' => implode( ',', $missing ) ], true );
 		}
-		if ( $posts && '' !== (string) $r['model'] && Prompt::VERSION !== (string) $r['prompt_version'] && in_array( $status, [ 'published', 'scheduled', 'drafted' ], true ) ) {
-			$edited  = strtoupper( implode( ', ', array_keys( Manual_Edits::of( $posts ) ) ) );
-			$confirm = '' !== $edited ? ' data-confirm="' . esc_attr( "These articles may have been edited by hand: {$edited}. The update replaces their text. Continue?" ) . '"' : '';
-			echo '<button type="button" class="button button-small" data-ss-process data-mode="refresh" data-video="' . esc_attr( $vid ) . '"' . $confirm . ' title="Rewrites the article with the latest prompt. Slug and status stay the same.">Update to prompt ' . esc_html( Prompt::VERSION ) . '</button>';
+		if ( $has_article && '' !== (string) $r['model'] && Prompt::VERSION !== (string) $r['prompt_version'] ) {
+			$edited = strtoupper( implode( ', ', array_keys( Manual_Edits::of( $posts ) ) ) );
+			$ask    = '' !== $edited ? [ 'confirm' => "These articles may have been edited by hand: {$edited}. The update replaces their text. Continue?" ] : [];
+			self::job_button( $vid, 'Update to prompt ' . Prompt::VERSION, [ 'mode' => 'refresh' ] + $ask, false, 'Rewrites the article with the latest prompt. Slug and status stay the same.' );
 		}
 		if ( $posts && Polylang_Bridge::active() ) {
 			echo '<button type="button" class="button button-small" data-ss-repair data-video="' . esc_attr( $vid ) . '">Fix language (Polylang)</button>';
 		}
-		echo '<button type="button" class="button button-small" data-ss-transcript data-video="' . esc_attr( $vid ) . '">' . ( $transcript ? 'Refetch transcript' : 'Fetch transcript' ) . '</button>';
-		echo '</div></td></tr>';
+		$stored  = '' !== self::transcript( $r );
+		$confirm = $stored && 'manual' === $r['transcript_source'] ? ' data-confirm="This replaces the transcript you saved by hand. Continue?"' : '';
+		echo '<button type="button" class="button button-small" data-ss-transcript data-video="' . esc_attr( $vid ) . '"' . $confirm . '>' . ( $stored ? 'Refetch transcript' : 'Fetch transcript' ) . '</button>'; // phpcs:ignore WordPress.Security.EscapeOutput
+		echo '</div></td>';
+	}
 
-		// Detail row: dry-run result and transcript.
-		if ( $transcript || $processable || ( 'dryrun' === $status && ! empty( $r['payload'] ) ) ) {
-			echo '<tr class="ss-tr-sub" data-key="' . esc_attr( $vid ) . ':sub"><td colspan="6">';
-			if ( 'dryrun' === $status && ! empty( $r['payload'] ) ) {
-				self::payload_preview( $r );
-			}
-			echo '<details><summary>Transcript' . ( $transcript ? ' (' . (int) $t_words . ' words)' : '' ) . '</summary>';
-			if ( $processable ) {
-				self::form_open( 'save_transcript' );
-				echo '<input type="hidden" name="video_id" value="' . esc_attr( $vid ) . '"><textarea name="transcript" rows="6" aria-label="Transcript of ' . esc_attr( $vid ) . '" placeholder="Paste or edit the transcript here">' . esc_textarea( $transcript ) . '</textarea><button class="button button-small">Save transcript</button></form>';
-			} else {
-				echo '<pre class="ss-pre">' . esc_html( mb_substr( $transcript, 0, 4000 ) ) . '</pre>';
-			}
-			echo '</details></td></tr>';
+	/**
+	 * Button that adds a job for one video to the queue (see start() in admin.js).
+	 *
+	 * @param array<string,string> $data data-* attributes: mode, dry, langs, confirm.
+	 */
+	private static function job_button( string $vid, string $label, array $data, bool $primary = false, string $title = '' ): void {
+		echo '<button type="button" class="button button-small' . ( $primary ? ' button-primary' : '' ) . '" data-ss-process data-video="' . esc_attr( $vid ) . '"';
+		foreach ( $data as $name => $value ) {
+			echo ' data-' . esc_attr( $name ) . '="' . esc_attr( $value ) . '"';
 		}
+		echo ( '' !== $title ? ' title="' . esc_attr( $title ) . '"' : '' ) . '>' . esc_html( $label ) . '</button>';
+	}
+
+	/** @param array<string,int> $drafts lang => post ID. */
+	private static function release_forms( string $vid, array $drafts ): void {
+		if ( ! $drafts ) {
+			return;
+		}
+		$langs = strtoupper( implode( ', ', array_keys( $drafts ) ) );
+		self::form_open( 'release' );
+		echo '<input type="hidden" name="video_id" value="' . esc_attr( $vid ) . '"><button class="button button-small button-primary" data-confirm="' . esc_attr( "Publish the draft articles ({$langs}) on the site now?" ) . '">Publish now (' . esc_html( $langs ) . ')</button></form>';
+		self::form_open( 'release' );
+		echo '<input type="hidden" name="video_id" value="' . esc_attr( $vid ) . '"><input type="hidden" name="schedule" value="1"><button class="button button-small" title="Uses the next free slot from Settings > Schedule and publishing.">Schedule (' . esc_html( $langs ) . ')</button></form>';
+	}
+
+	private static function mark_type_form( string $vid, bool $skipped, bool $has_posts ): void {
+		$confirm = $has_posts && ! $skipped ? ' data-confirm="The articles of this video will be moved to draft and will no longer show on the site. Continue?"' : '';
+		self::form_open( 'mark_type' );
+		echo '<input type="hidden" name="video_id" value="' . esc_attr( $vid ) . '"><input type="hidden" name="is_short" value="' . ( $skipped ? '1' : '0' ) . '"><button class="button button-small"' . $confirm . '>' . ( $skipped ? 'Mark as a Short' : 'Mark as not a Short' ) . '</button></form>'; // phpcs:ignore WordPress.Security.EscapeOutput
+	}
+
+	/** Dry-run result and transcript, below the row of the video. */
+	private static function detail_row( array $r, bool $editable ): void {
+		$vid        = (string) $r['video_id'];
+		$transcript = self::transcript( $r );
+		if ( '' === $transcript && ! $editable ) {
+			return;
+		}
+		echo '<tr class="ss-tr-sub" data-key="' . esc_attr( $vid ) . ':sub"><td colspan="6">';
+		if ( 'dryrun' === $r['status'] ) {
+			self::payload_preview( $r );
+		}
+		echo '<details><summary>Transcript' . ( $transcript ? ' (' . (int) Quality_Gate::word_count( $transcript ) . ' words)' : '' ) . '</summary>';
+		if ( $editable ) {
+			self::form_open( 'save_transcript' );
+			echo '<input type="hidden" name="video_id" value="' . esc_attr( $vid ) . '"><textarea name="transcript" rows="6" aria-label="Transcript of ' . esc_attr( $vid ) . '" placeholder="Paste or edit the transcript here">' . esc_textarea( $transcript ) . '</textarea><button class="button button-small">Save transcript</button></form>';
+		} else {
+			echo '<pre class="ss-pre">' . esc_html( mb_substr( $transcript, 0, 4000 ) ) . '</pre>';
+		}
+		echo '</details></td></tr>';
 	}
 
 	/** Dry-run result: one collapsible panel per language. Everything starts closed to keep the list short. */
@@ -694,7 +739,7 @@ class Admin {
 				echo '<span class="ss-help" role="status" aria-live="polite"></span></div>';
 				break;
 			case 'number':
-				echo '<input type="number" step="' . ( ! empty( $f['float'] ) ? '0.01' : '1' ) . '" min="' . esc_attr( (string) $f['min'] ) . '" max="' . esc_attr( (string) $f['max'] ) . '" id="' . esc_attr( $id ) . '" name="' . esc_attr( $name ) . '" value="' . esc_attr( (string) $val ) . '">';
+				echo '<input type="number" step="1" min="' . esc_attr( (string) $f['min'] ) . '" max="' . esc_attr( (string) $f['max'] ) . '" id="' . esc_attr( $id ) . '" name="' . esc_attr( $name ) . '" value="' . esc_attr( (string) $val ) . '">';
 				break;
 			default:
 				$type = 'email' === $f['type'] ? 'email' : ( 'url' === $f['type'] ? 'url' : 'text' );
@@ -740,57 +785,62 @@ class Admin {
 			}
 			echo '</div>';
 
-			if ( 'publish' === $sec ) {
-				self::test_box(
-					'Test Polylang',
-					'Checks how the language codes match the Polylang languages and the state of the latest articles. "Fix" sets the language and translation links of every existing article again.',
-					'<div class="ss-test__row"><button type="button" class="button button-primary" data-ss-test="test_polylang">Check Polylang</button> <button type="button" class="button" data-ss-test="repair_polylang">Fix language of existing articles</button></div>'
-				);
-				self::test_box(
-					'Old featured images',
-					'Replaces YouTube thumbnails on existing articles with title cards. Uses no AI tokens. Images you chose yourself are not changed, and the old files stay in the media library.',
-					'<div class="ss-test__row"><button type="button" class="button" data-ss-test="replace_thumbnails">Replace old thumbnails</button></div>'
-				);
-			}
-			if ( 'youtube' === $sec ) {
-				self::test_box(
-					'Test YouTube',
-					'Reads the latest uploads of each channel through the YouTube Data API with the values in the form.',
-					'<div class="ss-test__row"><button type="button" class="button button-primary" data-ss-test="test_youtube">Test YouTube</button></div>'
-				);
-			}
-			if ( 'transcript' === $sec ) {
-				self::test_box(
-					'Test Supadata',
-					'Fetches the transcript of one video with the key and mode in the form. Uses Supadata credits (native: 1 credit). If the video is in the list and has no transcript yet, the result is saved.',
-					'<div class="ss-test__row"><input type="text" name="test_video_id" aria-label="Video ID" placeholder="Video ID (empty = latest video)" data-ss-video> <button type="button" class="button button-primary" data-ss-test="test_supadata">Test Supadata</button></div>'
-				);
-			}
-			if ( 'ai' === $sec ) {
-				self::test_box(
-					'Test AI',
-					'Uses the provider and key currently in the form, no need to save first.',
-					'<div class="ss-test__row"><button type="button" class="button button-primary" data-ss-test="test_ai" data-mode="ping">Test AI connection</button> <span class="ss-help">Fast and cheap: only a short text.</span></div>'
-					. '<div class="ss-test__row"><input type="text" name="test_video_id" aria-label="Video ID" placeholder="Video ID (empty = latest video)" data-ss-video> <button type="button" class="button" data-ss-test="test_ai" data-mode="video">Test with a video</button> <span class="ss-help">Fetches the Supadata transcript, then makes a real AI call (uses credits and tokens). Nothing is saved.</span></div>'
-				);
-			}
-			if ( 'notify' === $sec ) {
-				self::test_box(
-					'Test email',
-					'Sends a test email to the notification recipient with the SMTP settings in the form.',
-					'<div class="ss-test__row"><button type="button" class="button button-primary" data-ss-test="test_mail">Send test email</button></div>'
-				);
-				self::test_box(
-					'Test Sentry',
-					'Sends a test event with the DSN in the form, no need to save first.',
-					'<div class="ss-test__row"><button type="button" class="button button-primary" data-ss-test="test_sentry">Send test event</button></div>'
-				);
-			}
+			self::test_boxes( $sec );
 			echo '</section>';
 		}
 
 		echo '<div class="ss-savebar"><span class="ss-help">Changes take effect after you save.</span><button type="submit" class="button button-primary button-large">Save settings</button></div>';
 		echo '</form></div>';
+	}
+
+	/** Test buttons below the fields of one settings section. */
+	private static function test_boxes( string $sec ): void {
+		if ( 'publish' === $sec ) {
+			self::test_box(
+				'Test Polylang',
+				'Checks how the language codes match the Polylang languages and the state of the latest articles. "Fix" sets the language and translation links of every existing article again.',
+				'<div class="ss-test__row"><button type="button" class="button button-primary" data-ss-test="test_polylang">Check Polylang</button> <button type="button" class="button" data-ss-test="repair_polylang">Fix language of existing articles</button></div>'
+			);
+			self::test_box(
+				'Old featured images',
+				'Replaces YouTube thumbnails on existing articles with title cards. Uses no AI tokens. Images you chose yourself are not changed, and the old files stay in the media library.',
+				'<div class="ss-test__row"><button type="button" class="button" data-ss-test="replace_thumbnails">Replace old thumbnails</button></div>'
+			);
+		}
+		if ( 'youtube' === $sec ) {
+			self::test_box(
+				'Test YouTube',
+				'Reads the latest uploads of each channel through the YouTube Data API with the values in the form.',
+				'<div class="ss-test__row"><button type="button" class="button button-primary" data-ss-test="test_youtube">Test YouTube</button></div>'
+			);
+		}
+		if ( 'transcript' === $sec ) {
+			self::test_box(
+				'Test Supadata',
+				'Fetches the transcript of one video with the key and mode in the form. Uses Supadata credits (native: 1 credit). If the video is in the list and has no transcript yet, the result is saved.',
+				'<div class="ss-test__row"><input type="text" name="test_video_id" aria-label="Video ID" placeholder="Video ID (empty = latest video)" data-ss-video> <button type="button" class="button button-primary" data-ss-test="test_supadata">Test Supadata</button></div>'
+			);
+		}
+		if ( 'ai' === $sec ) {
+			self::test_box(
+				'Test AI',
+				'Uses the provider and key currently in the form, no need to save first.',
+				'<div class="ss-test__row"><button type="button" class="button button-primary" data-ss-test="test_ai" data-mode="ping">Test AI connection</button> <span class="ss-help">Fast and cheap: only a short text.</span></div>'
+				. '<div class="ss-test__row"><input type="text" name="test_video_id" aria-label="Video ID" placeholder="Video ID (empty = latest video)" data-ss-video> <button type="button" class="button" data-ss-test="test_ai" data-mode="video">Test with a video</button> <span class="ss-help">Fetches the Supadata transcript, then makes a real AI call (uses credits and tokens). Nothing is saved.</span></div>'
+			);
+		}
+		if ( 'notify' === $sec ) {
+			self::test_box(
+				'Test email',
+				'Sends a test email to the notification recipient with the SMTP settings in the form.',
+				'<div class="ss-test__row"><button type="button" class="button button-primary" data-ss-test="test_mail">Send test email</button></div>'
+			);
+			self::test_box(
+				'Test Sentry',
+				'Sends a test event with the DSN in the form, no need to save first.',
+				'<div class="ss-test__row"><button type="button" class="button button-primary" data-ss-test="test_sentry">Send test event</button></div>'
+			);
+		}
 	}
 
 	private static function status_card(): void {
@@ -839,6 +889,7 @@ class Admin {
 		$where = $conds ? ' WHERE ' . implode( ' AND ', $conds ) : '';
 		// Without a search, the total is already known from the per-level counts.
 		$total = '' === $q ? ( '' === $level ? array_sum( $counts ) : $counts[ $level ] ) : (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$t}{$where}", $vals ) ); // phpcs:ignore WordPress.DB.PreparedSQL
+		$paged = min( $paged, max( 1, (int) ceil( $total / $per ) ) ); // The cleanup can remove the last pages.
 		$rows  = (array) $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$t}{$where} ORDER BY id DESC LIMIT %d OFFSET %d", array_merge( $vals, [ $per, ( $paged - 1 ) * $per ] ) ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
 
 		$base = [ 'page' => 'shortsmith-logs', 'q' => $q ];

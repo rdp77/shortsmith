@@ -71,33 +71,37 @@ class Ajax {
 		}
 	}
 
-	/** Newest video of the first channel in the settings, for tests without a video ID. */
-	private static function latest_video(): ?array {
+	/** The posted video ID, or ''. */
+	public static function video_id(): string {
+		return (string) preg_replace( '/[^A-Za-z0-9_-]/', '', sanitize_text_field( wp_unslash( $_POST['video_id'] ?? '' ) ) ); // phpcs:ignore WordPress.Security.NonceVerification
+	}
+
+	/**
+	 * Video for a test: the posted ID, else the newest one in the list, else the newest one of the first channel.
+	 *
+	 * @return array{video_id:string,title:string}|null
+	 */
+	private static function test_target(): ?array {
+		global $wpdb;
+		$vid = self::video_id();
+		if ( '' !== $vid ) {
+			return [ 'video_id' => $vid, 'title' => '' ];
+		}
+		$row = $wpdb->get_row( 'SELECT video_id, title FROM ' . Db::table( 'videos' ) . ' ORDER BY id DESC LIMIT 1', ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
+		if ( $row ) {
+			return [ 'video_id' => (string) $row['video_id'], 'title' => (string) $row['title'] ];
+		}
 		$channels = Youtube::channels();
 		$feed     = $channels ? Youtube::fetch_channel( $channels[0], (string) Settings::get( 'youtube_api_key' ) ) : [];
 		return $feed ? end( $feed ) : null;
 	}
 
 	private static function test_video( Provider $provider ): void {
-		global $wpdb;
-
-		$vid   = sanitize_text_field( wp_unslash( $_POST['video_id'] ?? '' ) ); // phpcs:ignore WordPress.Security.NonceVerification
-		$title = '';
-		if ( '' === $vid ) {
-			$row = $wpdb->get_row( 'SELECT video_id, title FROM ' . Db::table( 'videos' ) . ' ORDER BY id DESC LIMIT 1', ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
-			if ( $row ) {
-				$vid   = (string) $row['video_id'];
-				$title = (string) $row['title'];
-			} else {
-				$last = self::latest_video();
-				if ( ! $last ) {
-					self::result( false, 'Video test failed', [ 'There are no videos in the feed. Set a channel or enter a video ID.' ] );
-				}
-				$vid   = $last['video_id'];
-				$title = $last['title'];
-			}
+		$target = self::test_target();
+		if ( ! $target ) {
+			self::result( false, 'Video test failed', [ 'There are no videos in the feed. Set a channel or enter a video ID.' ] );
 		}
-		$vid = preg_replace( '/[^A-Za-z0-9_-]/', '', $vid );
+		[ 'video_id' => $vid, 'title' => $title ] = $target;
 
 		// Same flow as the pipeline: Supadata transcript and video description first, then the AI writes the
 		// primary language (the other languages are adaptations of it, so one call is enough for a test).
@@ -206,7 +210,6 @@ class Ajax {
 	}
 
 	public static function handle_test_supadata(): void {
-		global $wpdb;
 		self::guard();
 		self::apply_form();
 		@set_time_limit( 0 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
@@ -216,37 +219,20 @@ class Ajax {
 			self::result( false, 'Settings are incomplete', [ 'Set the Supadata API key first.' ] );
 		}
 
-		$vid = preg_replace( '/[^A-Za-z0-9_-]/', '', sanitize_text_field( wp_unslash( $_POST['video_id'] ?? '' ) ) ); // phpcs:ignore WordPress.Security.NonceVerification
-		$row = null;
-		if ( '' === $vid ) {
-			$row = $wpdb->get_row( 'SELECT * FROM ' . Db::table( 'videos' ) . ' ORDER BY id DESC LIMIT 1', ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
-			if ( $row ) {
-				$vid = (string) $row['video_id'];
-			} else {
-				try {
-					$last = self::latest_video();
-					$vid  = $last ? (string) $last['video_id'] : '';
-				} catch ( \Throwable $e ) {
-					$vid = '';
-				}
-			}
-		}
-		if ( '' === $vid ) {
-			self::result( false, 'Supadata test failed', [ 'Enter a video ID, or set a channel so the latest video can be used.' ] );
-		}
-
+		$vid = self::video_id();
 		try {
+			$vid = self::test_target()['video_id'] ?? '';
+			if ( '' === $vid ) {
+				self::result( false, 'Supadata test failed', [ 'Enter a video ID, or set a channel so the latest video can be used.' ] );
+			}
 			$t0      = microtime( true );
 			$r       = Supadata::fetch( $vid, $key, (string) Settings::get( 'supadata_mode' ), (string) Settings::get( 'supadata_lang' ) );
 			$elapsed = round( microtime( true ) - $t0, 1 );
 
-			$saved = false;
-			if ( null === $row ) {
-				$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', $vid ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
-			}
-			if ( $row && '' === trim( (string) $row['transcript'] ) ) {
+			$row   = Db::video( $vid );
+			$saved = $row && '' === trim( (string) $row['transcript'] );
+			if ( $saved ) {
 				Db::update( 'videos', [ 'transcript' => $r['text'], 'transcript_lang' => $r['lang'], 'transcript_source' => 'supadata', 'transcript_at' => Db::now() ], [ 'video_id' => $vid ] );
-				$saved = true;
 			}
 
 			self::result(
@@ -263,18 +249,17 @@ class Ajax {
 				mb_substr( $r['text'], 0, 800 )
 			);
 		} catch ( \Throwable $e ) {
-			self::result( false, 'Supadata failed', [ "Video: {$vid}", $e->getMessage() ] );
+			self::result( false, 'Supadata failed', [ 'Video: ' . ( $vid ?: '-' ), $e->getMessage() ] );
 		}
 	}
 
 	/** Fetch (or refetch) the transcript of one video from the video list. */
 	public static function handle_fetch_transcript(): void {
-		global $wpdb;
 		self::guard();
 		@set_time_limit( 0 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
 
-		$vid = preg_replace( '/[^A-Za-z0-9_-]/', '', sanitize_text_field( wp_unslash( $_POST['video_id'] ?? '' ) ) ); // phpcs:ignore WordPress.Security.NonceVerification
-		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', $vid ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
+		$vid = self::video_id();
+		$row = Db::video( $vid );
 		if ( ! $row ) {
 			self::result( false, 'Video not found', [ $vid ] );
 		}
@@ -329,21 +314,21 @@ class Ajax {
 				continue;
 			}
 			++$shown;
-			$detail  = [];
-			$good    = true;
-			foreach ( $posts as $lang => $pid ) {
-				$pl       = function_exists( 'pll_get_post_language' ) ? ( pll_get_post_language( (int) $pid, 'slug' ) ?: 'NONE' ) : '?';
-				$detail[] = "#{$pid}={$pl}";
-				$good     = $good && 'NONE' !== $pl;
-			}
-			$first  = (int) reset( $posts );
-			$tr     = function_exists( 'pll_get_post_translations' ) ? array_map( 'intval', (array) pll_get_post_translations( $first ) ) : [];
-			$linked = ! array_diff( array_map( 'intval', $posts ), $tr );
-			$ok     = $ok && $good && $linked;
-			$lines[] = "Video {$r['video_id']}: " . implode( ', ', $detail ) . ', linked: ' . ( $linked ? 'yes' : 'NO' ) . ( ( $good && $linked ) ? '' : ' <= has a problem, use "Fix language of existing articles"' );
+			[ $good, $line ] = self::polylang_state( $r['video_id'], $posts );
+			$ok      = $ok && $good;
+			$lines[] = $line;
 		}
 
 		self::result( $ok, $ok ? 'Polylang is ready' : 'Polylang has problems', $lines );
+	}
+
+	/** @return array{0:bool,1:string} [whether every article has a language and is linked, report line] */
+	private static function polylang_state( string $vid, array $posts ): array {
+		$langs  = array_map( static fn( $pid ) => function_exists( 'pll_get_post_language' ) ? ( pll_get_post_language( $pid, 'slug' ) ?: 'NONE' ) : '?', $posts );
+		$linked = function_exists( 'pll_get_post_translations' ) && ! array_diff( $posts, array_map( 'intval', (array) pll_get_post_translations( (int) reset( $posts ) ) ) );
+		$good   = $linked && ! in_array( 'NONE', $langs, true );
+		$detail = implode( ', ', array_map( static fn( $pid, $lang ) => "#{$pid}={$lang}", $posts, $langs ) );
+		return [ $good, "Video {$vid}: {$detail}, linked: " . ( $linked ? 'yes' : 'NO' ) . ( $good ? '' : ' <= has a problem, use "Fix language of existing articles"' ) ];
 	}
 
 	/** The next old YouTube thumbnail => title card. The page repeats the request until "next" is 0. */
@@ -367,7 +352,7 @@ class Ajax {
 			self::result( false, 'Polylang not detected', [ 'There is nothing to fix.' ] );
 		}
 
-		$vid  = preg_replace( '/[^A-Za-z0-9_-]/', '', sanitize_text_field( wp_unslash( $_POST['video_id'] ?? '' ) ) ); // phpcs:ignore WordPress.Security.NonceVerification
+		$vid  = self::video_id();
 		$sql  = 'SELECT * FROM ' . Db::table( 'videos' ) . ' WHERE ( posts_json IS NOT NULL OR post_id_id > 0 )';
 		$rows = '' !== $vid
 			? $wpdb->get_results( $wpdb->prepare( $sql . ' AND video_id = %s', $vid ), ARRAY_A ) // phpcs:ignore WordPress.DB.PreparedSQL
@@ -410,10 +395,10 @@ class Ajax {
 
 	/** @return array{0:string,1:string,2:string[]} [video_id, mode, langs]; mode: ai|plain|complete|refresh|'' */
 	private static function target(): array {
-		$vid   = preg_replace( '/[^A-Za-z0-9_-]/', '', sanitize_text_field( wp_unslash( $_POST['video_id'] ?? '' ) ) ); // phpcs:ignore WordPress.Security.NonceVerification
+		$vid   = self::video_id();
 		$mode  = sanitize_key( wp_unslash( $_POST['mode'] ?? '' ) ); // phpcs:ignore WordPress.Security.NonceVerification
 		$langs = Languages::parse( sanitize_text_field( wp_unslash( $_POST['langs'] ?? '' ) ) ); // phpcs:ignore WordPress.Security.NonceVerification
-		return [ (string) $vid, in_array( $mode, [ 'ai', 'plain', 'complete', 'refresh' ], true ) ? $mode : '', $langs ];
+		return [ $vid, in_array( $mode, [ 'ai', 'plain', 'complete', 'refresh' ], true ) ? $mode : '', $langs ];
 	}
 
 	/**
@@ -421,8 +406,7 @@ class Ajax {
 	 * otherwise cancelling the job would leave the video "pending" and the next run would publish it.
 	 */
 	private static function check_video( string $vid ): string {
-		global $wpdb;
-		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT status, posts_json, post_id_id, post_id_en FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', $vid ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
+		$row = Db::video( $vid, 'status, posts_json, post_id_id, post_id_en' );
 		if ( ! $row ) {
 			return 'Video not found.';
 		}
@@ -437,11 +421,10 @@ class Ajax {
 
 	/** Validates a "complete languages" request. Returns an error message or ''. */
 	private static function check_complete( string $vid, array $langs ): string {
-		global $wpdb;
 		if ( '' === $vid ) {
 			return ''; // All videos.
 		}
-		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', $vid ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
+		$row = Db::video( $vid );
 		if ( ! $row ) {
 			return 'Video not found.';
 		}
@@ -460,11 +443,10 @@ class Ajax {
 
 	/** Validates a "refresh articles" request. Returns an error message or ''. */
 	private static function check_refresh( string $vid ): string {
-		global $wpdb;
 		if ( '' === $vid ) {
 			return Pipeline::outdated_count() ? '' : 'Every AI article already uses prompt ' . Prompt::VERSION . ', was edited by hand, or is in the trash.';
 		}
-		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT status, model, posts_json, post_id_id, post_id_en FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', $vid ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
+		$row = Db::video( $vid, 'status, model, posts_json, post_id_id, post_id_en' );
 		if ( ! $row || ! Languages::posts_map( $row ) ) {
 			return 'This video has no article yet.';
 		}

@@ -2,6 +2,19 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.24.1] - 2026-12-31
+
+### Changed
+- "Refetch transcript" asks first when it would replace a transcript you saved by hand.
+
+### Fixed
+- **A failed dry-run put the video in the queue** when it was skipped, a duplicate, an earlier dry-run, or waiting for a transcript. The next weekly run then published it.
+- **AI models that only accept their default temperature** (such as OpenAI reasoning models) rejected every request.
+- **Changes made by hand to the FAQ of an article were ignored** by the FAQ schema and by new translations. Both now use the FAQ in the article, and removing it also removes the schema.
+- An empty Polylang slug in the settings left articles without a language code. It now falls back to `id` or `en`.
+- The Log page could show an empty page number after the cleanup.
+- Saving a transcript reported success even when it was not saved.
+
 ## [0.24.0] - 2026-12-31
 
 ### Changed

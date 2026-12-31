@@ -32,6 +32,9 @@ class Pipeline {
 	/** Whether a temporary failure plans another try. Not for a dry-run (the retry would publish) or an update of old articles. */
 	private bool $retries = false;
 
+	/** Step of the current video, so the log tells which one failed. */
+	private string $step = '';
+
 	/** @var array<string,array<string,array>> video ID => language => draft or error, see write(). */
 	private array $drafts = [];
 
@@ -278,7 +281,6 @@ class Pipeline {
 	 * @param bool              $done     Set to false when the deadline stopped the work.
 	 */
 	private function discover( array &$stats, int $deadline = PHP_INT_MAX, bool &$done = true ): bool {
-		global $wpdb;
 		$s = Settings::all();
 
 		$channels = Youtube::channels();
@@ -332,36 +334,51 @@ class Pipeline {
 				continue;
 			}
 
-			$probe    = Youtube::probe_short( $id, $det['duration'] );
-			$is_short = $probe ?? Youtube::looks_short( $det );
-			$title    = '' !== $det['title'] ? $det['title'] : $v['title'];
-
-			$saved = $wpdb->insert(
-				Db::table( 'videos' ),
-				[
-					'video_id'          => $id,
-					'title'             => $title,
-					'description'       => $det['description'],
-					'yt_tags'           => $det['tags'],
-					'published_at'      => $v['published'],
-					'duration_seconds'  => $det['duration'],
-					'is_short'          => null === $probe ? null : (int) $probe, // NULL is rechecked in the next run.
-					'status'            => $is_short ? 'pending' : 'skipped',
-					'error'             => $is_short ? null : "Not a Short (duration {$det['duration']} seconds).",
-					'remote_title_hash' => sha1( $title ),
-					'created_at'        => Db::now(),
-					'updated_at'        => Db::now(),
-				]
-			);
-			if ( false === $saved ) {
-				Logger::error( 'video_insert_failed', 'The new video could not be saved to the database. It will be retried in the next run.', $id, [ 'db_error' => $wpdb->last_error, 'title' => $title ] );
-				continue;
+			$kind = $this->store_video( $v, $det );
+			if ( '' !== $kind ) {
+				$stats[ $kind ] = ( $stats[ $kind ] ?? 0 ) + 1;
 			}
-			$kind           = $is_short ? 'new_shorts' : 'not_shorts';
-			$stats[ $kind ] = ( $stats[ $kind ] ?? 0 ) + 1;
-			Logger::info( $is_short ? 'video_found' : 'video_skipped', $is_short ? 'New Short found.' : "Skipped: not a Short (duration {$det['duration']} seconds).", $id );
 		}
 		return true;
+	}
+
+	/**
+	 * Adds a new video: "pending" for a Short, "skipped" for anything else.
+	 *
+	 * @param array $v   Entry of the upload list.
+	 * @param array $det Its details, see Youtube::fetch_details().
+	 * @return string new_shorts | not_shorts, or '' when it could not be saved.
+	 */
+	private function store_video( array $v, array $det ): string {
+		global $wpdb;
+		$id       = $v['video_id'];
+		$probe    = Youtube::probe_short( $id, $det['duration'] );
+		$is_short = $probe ?? Youtube::looks_short( $det );
+		$title    = '' !== $det['title'] ? $det['title'] : $v['title'];
+
+		$saved = $wpdb->insert(
+			Db::table( 'videos' ),
+			[
+				'video_id'          => $id,
+				'title'             => $title,
+				'description'       => $det['description'],
+				'yt_tags'           => $det['tags'],
+				'published_at'      => $v['published'],
+				'duration_seconds'  => $det['duration'],
+				'is_short'          => null === $probe ? null : (int) $probe, // NULL is rechecked in the next run.
+				'status'            => $is_short ? 'pending' : 'skipped',
+				'error'             => $is_short ? null : "Not a Short (duration {$det['duration']} seconds).",
+				'remote_title_hash' => sha1( $title ),
+				'created_at'        => Db::now(),
+				'updated_at'        => Db::now(),
+			]
+		);
+		if ( false === $saved ) {
+			Logger::error( 'video_insert_failed', 'The new video could not be saved to the database. It will be retried in the next run.', $id, [ 'db_error' => $wpdb->last_error, 'title' => $title ] );
+			return '';
+		}
+		Logger::info( $is_short ? 'video_found' : 'video_skipped', $is_short ? 'New Short found.' : "Skipped: not a Short (duration {$det['duration']} seconds).", $id );
+		return $is_short ? 'new_shorts' : 'not_shorts';
 	}
 
 	/**
@@ -403,7 +420,7 @@ class Pipeline {
 		$t = Db::table( 'videos' );
 
 		if ( '' !== $only ) {
-			return array_filter( [ $this->row( $only ) ] );
+			return array_filter( [ Db::video( $only ) ] );
 		}
 
 		$limit = $limit > 0 ? $limit : max( 1, (int) Settings::get( 'max_videos_per_run' ) );
@@ -419,7 +436,7 @@ class Pipeline {
 	 * another job can write its article, while it waits. In a general run, a video with its own waiting job is left to that job.
 	 */
 	private function still_wanted( string $vid, bool $requested ): ?array {
-		$row    = $this->row( $vid );
+		$row    = Db::video( $vid );
 		$wanted = $row && Ajax::can_process( (string) $row['status'], Languages::posts_map( $row ) );
 		if ( $wanted && $requested ) {
 			return [ 'attempts' => 0 ] + $row; // The admin asked for it, so earlier failures no longer count.
@@ -431,12 +448,9 @@ class Pipeline {
 		return null;
 	}
 
+	/** @return string New video status, or "paused". */
 	private function process( array $row, bool $dry, ?bool $use_ai ): string {
-		$vid = (string) $row['video_id'];
-		$id  = (int) $row['id'];
-		$s   = Settings::all();
-		$ai  = $use_ai ?? ! empty( $s['ai_enabled'] );
-
+		$ai            = $use_ai ?? ! empty( Settings::get( 'ai_enabled' ) );
 		$this->retries = ! $dry;
 
 		$adopted = Post_Sync::adopt( $row );
@@ -444,138 +458,159 @@ class Pipeline {
 			return $adopted;
 		}
 
+		$id = (int) $row['id'];
 		$this->update( $id, [ 'status' => 'processing', 'attempts' => (int) $row['attempts'] + 1, 'error' => null, 'ai_mode' => $ai ? 'ai' : 'plain' ] );
-
-		$step = 'transcript'; // Logged so it is clear which step failed.
 		try {
-			// STEP 1: the transcript (Supadata) MUST exist first and be stored in the database before processing.
-			$label = (string) ( $row['title'] ?: $vid );
-			Progress::merge( [ 'message' => "[1/3] Fetching the transcript: {$label}" ] );
-
-			$transcript   = [ 'text' => '', 'lang' => '' ];
-			$transcript_e = '';
-			try {
-				$transcript = Transcripts::ensure( $row );
-			} catch ( \Throwable $e ) {
-				if ( Failure::temporary( $e ) ) {
-					throw $e; // "failed" is retried automatically, "needs_transcript" waits for the admin.
-				}
-				$transcript_e = $e->getMessage();
-				Logger::warning( 'transcript_failed', 'Could not fetch the transcript: ' . $transcript_e, $vid, Logger::exception_context( $e, [ 'mode' => Settings::get( 'supadata_mode' ) ] ) );
-			}
-
-			$step     = 'provider';
-			$provider = $ai ? Provider_Factory::make() : null;
-
-			// The transcript is always required: AI builds on it, it never reads the video.
-			if ( '' === $transcript['text'] ) {
-				$this->update( $id, [ 'status' => 'needs_transcript', 'attempts' => (int) $row['attempts'] ] );
-				$why = '' !== $transcript_e ? $transcript_e : 'the Supadata API key is not set';
-				Logger::warning( 'needs_transcript', "A transcript is required before an article can be created, but there is none yet ({$why}). Fix the Supadata settings or paste a transcript on the Videos page, then process the video again.", $vid, [ 'title' => $row['title'], 'action_needed' => '' === $transcript_e && Settings::get( 'enabled' ) ] );
-				return 'needs_transcript';
-			}
-
-			// 2. Build the article.
-			$step    = $ai ? 'generate_ai' : 'build_plain';
-			$min     = Settings::min_words();
-			$targets = Languages::targets();
-			$primary = self::primary( $transcript['lang'], $targets );
-			$failed  = [];
-			Progress::merge( [ 'message' => ( $ai ? '[2/3] AI is writing the article from the transcript: ' : '[2/3] Building the article from the transcript (without AI): ' ) . $label ] );
-			if ( $ai ) {
-				$row = $this->with_details( $row );
-				[ $articles, $usage, $model, $rewrote, $failed ] = $this->write( $provider, $row, $transcript['text'], $min, self::primary_first( $primary, $targets ) );
-				if ( $rewrote ) {
-					Logger::info( 'rewrite_pass', 'The first draft did not meet the length, structure, or SEO rules and was rewritten automatically.', $vid );
-				}
-				$this->update(
-					$id,
-					[
-						'payload'        => wp_json_encode( $articles, JSON_UNESCAPED_UNICODE ),
-						'model'          => substr( $model, 0, 100 ),
-						'prompt_version' => Prompt::VERSION,
-						'tokens_in'      => $usage['in'],
-						'tokens_out'     => $usage['out'],
-					]
-				);
-			} else {
-				// Without AI there is no translation: one article in the transcript language (if it is a target language).
-				$articles = [ $primary => Plain_Article::build( (string) $row['title'], $transcript['text'] ) ];
-				$model    = '';
-				$this->update( $id, [ 'payload' => wp_json_encode( $articles, JSON_UNESCAPED_UNICODE ), 'model' => '', 'prompt_version' => '' ] );
-			}
-
-			// STEP 3: quality gate (length, headings, FAQ, SEO), then publish. Failing the gate = draft, not an error.
-			Progress::merge( [ 'message' => "[3/3] Quality gate and publishing: {$label}" ] );
-			$step = 'quality_gate';
-			$soft = $this->problems( $articles, $min, $row, $ai );
-
-			// 4. Duplicate detection layer (c).
-			$step  = 'duplicate_check';
-			$first = reset( $articles );
-			$dupe  = $this->dups->similar_post( $first['title'], $first['slug'] );
-			if ( $dupe > 0 ) {
-				$this->update( $id, [ 'status' => 'duplicate', 'error' => "Similar to post #{$dupe}." ] );
-				Logger::warning( 'duplicate_content', "The generated article is similar to post #{$dupe}, so it was not published.", $vid );
-				return 'duplicate';
-			}
-
-			$failed_note  = self::failed_languages_note( $failed, $dry );
-			$missing_note = '' !== $failed_note ? [ $failed_note ] : [];
-
-			if ( $dry ) {
-				$notes = array_merge( $soft, $missing_note );
-				$this->update( $id, [ 'status' => 'dryrun', 'error' => $notes ? mb_substr( implode( '; ', $notes ), 0, 900 ) : null ] );
-				return 'dryrun';
-			}
-
-			// 5. Publish.
-			$step = 'publish';
-			$res  = $this->publisher->publish( $row, $articles, (bool) $soft );
-			if ( '' !== $model ) {
-				foreach ( $res['posts'] as $pid ) {
-					Publisher::stamp_model( (int) $pid, $model );
-				}
-			}
-
-			$notes = array_merge( $soft, $res['warnings'], $missing_note );
-			$this->update(
-				$id,
-				[
-					'status'     => $res['status'],
-					'publish_at' => $res['publish_at'],
-					'error'      => $notes ? mb_substr( implode( '; ', $notes ), 0, 900 ) : null,
-				] + Languages::db_columns( $res['posts'] )
-			);
-
-			$summary = implode( ', ', array_map( fn( $l, $p ) => strtoupper( $l ) . " #{$p}", array_keys( $res['posts'] ), $res['posts'] ) );
-			if ( $soft ) {
-				Logger::warning( 'quality_gate', 'The article failed the quality gate and was saved as a draft: ' . implode( '; ', $soft ), $vid, [ 'posts' => $res['posts'] ] );
-			} else {
-				Logger::info( 'article_' . $res['status'], "Article {$res['status']}" . ( $ai ? '' : ' (without AI)' ) . ": {$summary}.", $vid );
-			}
-			if ( $missing_note ) {
-				Logger::warning( 'languages_failed', $missing_note[0], $vid, [ 'posts' => $res['posts'] ] );
-			}
-			return $res['status'];
+			return $this->create_article( $row, $dry, $ai );
 		} catch ( Paused $e ) {
 			// Back to waiting. "failed" would not be picked up again by the same run.
 			$this->update( $id, [ 'status' => 'failed' === $row['status'] ? 'pending' : $row['status'], 'attempts' => (int) $row['attempts'] ] );
 			return 'paused';
 		} catch ( \Throwable $e ) {
-			// HTTP 429 (rate limit / quota) is temporary and not the video's fault: do not use up its 3 attempts.
-			$limited  = 429 === (int) $e->getCode();
-			$attempts = (int) $row['attempts'] + ( $limited ? 0 : 1 );
-			$retry    = $this->plan_retry( $vid, $e );
-			$this->update( $id, [ 'status' => 'failed', 'attempts' => $attempts, 'error' => mb_substr( "[{$step}] " . $e->getMessage(), 0, 500 ) ] );
-			Logger::error(
-				'process_failed',
-				"Could not process the video, failed at step {$step}: " . $e->getMessage() . $retry,
-				$vid,
-				Logger::exception_context( $e, [ 'step' => $step, 'attempt' => $attempts, 'action_needed' => '' === $retry && ( $limited ? ! $dry : $attempts >= self::MAX_ATTEMPTS ), 'mode' => $ai ? 'ai' : 'plain', 'dry_run' => $dry ] )
-			);
+			$this->process_failed( $row, $dry, $ai, $e );
 			return 'failed';
 		}
+	}
+
+	/** Transcript => article => quality gate => publish. @return string New video status. */
+	private function create_article( array $row, bool $dry, bool $ai ): string {
+		$vid   = (string) $row['video_id'];
+		$id    = (int) $row['id'];
+		$label = (string) ( $row['title'] ?: $vid );
+
+		// The transcript is always required and stored first: AI builds on it, it never reads the video.
+		$this->step = 'transcript';
+		Progress::merge( [ 'message' => "[1/3] Fetching the transcript: {$label}" ] );
+		$transcript = $this->required_transcript( $row );
+		if ( ! $transcript ) {
+			return 'needs_transcript';
+		}
+
+		$this->step = $ai ? 'generate_ai' : 'build_plain';
+		Progress::merge( [ 'message' => ( $ai ? '[2/3] AI is writing the article from the transcript: ' : '[2/3] Building the article from the transcript (without AI): ' ) . $label ] );
+		$min = Settings::min_words();
+		[ $articles, $model, $failed ] = $ai ? $this->ai_articles( $row, $transcript, $min ) : $this->plain_article( $row, $transcript );
+
+		// Failing the gate = draft, not an error.
+		$this->step = 'quality_gate';
+		Progress::merge( [ 'message' => "[3/3] Quality gate and publishing: {$label}" ] );
+		$soft = $this->problems( $articles, $min, $row, $ai );
+
+		$this->step = 'duplicate_check';
+		$first      = reset( $articles );
+		$dupe       = $this->dups->similar_post( $first['title'], $first['slug'] );
+		if ( $dupe > 0 ) {
+			$this->update( $id, [ 'status' => 'duplicate', 'error' => "Similar to post #{$dupe}." ] );
+			Logger::warning( 'duplicate_content', "The generated article is similar to post #{$dupe}, so it was not published.", $vid );
+			return 'duplicate';
+		}
+
+		$missing = array_filter( [ self::failed_languages_note( $failed, $dry ) ] );
+		if ( $dry ) {
+			$this->update( $id, [ 'status' => 'dryrun', 'error' => self::notes( $soft, $missing ) ] );
+			return 'dryrun';
+		}
+
+		$this->step = 'publish';
+		$res        = $this->publisher->publish( $row, $articles, (bool) $soft );
+		if ( '' !== $model ) {
+			array_map( static fn( $pid ) => Publisher::stamp_model( (int) $pid, $model ), $res['posts'] );
+		}
+		$this->update( $id, [ 'status' => $res['status'], 'publish_at' => $res['publish_at'], 'error' => self::notes( $soft, $res['warnings'], $missing ) ] + Languages::db_columns( $res['posts'] ) );
+
+		if ( $soft ) {
+			Logger::warning( 'quality_gate', 'The article failed the quality gate and was saved as a draft: ' . implode( '; ', $soft ), $vid, [ 'posts' => $res['posts'] ] );
+		} else {
+			Logger::info( 'article_' . $res['status'], "Article {$res['status']}" . ( $ai ? '' : ' (without AI)' ) . ': ' . self::post_list( $res['posts'] ) . '.', $vid );
+		}
+		foreach ( $missing as $note ) {
+			Logger::warning( 'languages_failed', $note, $vid, [ 'posts' => $res['posts'] ] );
+		}
+		return $res['status'];
+	}
+
+	/**
+	 * The stored or fetched transcript. Without one the video waits for the admin as "needs_transcript".
+	 *
+	 * @return array{text:string,lang:string}|null
+	 * @throws \Throwable After a temporary failure: "failed" is retried automatically, "needs_transcript" is not.
+	 */
+	private function required_transcript( array $row ): ?array {
+		$vid = (string) $row['video_id'];
+		$why = '';
+		try {
+			$transcript = Transcripts::ensure( $row );
+			if ( '' !== $transcript['text'] ) {
+				return $transcript;
+			}
+		} catch ( \Throwable $e ) {
+			if ( Failure::temporary( $e ) ) {
+				throw $e;
+			}
+			$why = $e->getMessage();
+			Logger::warning( 'transcript_failed', 'Could not fetch the transcript: ' . $why, $vid, Logger::exception_context( $e, [ 'mode' => Settings::get( 'supadata_mode' ) ] ) );
+		}
+		$this->update( (int) $row['id'], [ 'status' => 'needs_transcript', 'attempts' => (int) $row['attempts'] ] );
+		$reason = $why ?: 'the Supadata API key is not set';
+		Logger::warning( 'needs_transcript', "A transcript is required before an article can be created, but there is none yet ({$reason}). Fix the Supadata settings or paste a transcript on the Videos page, then process the video again.", $vid, [ 'title' => $row['title'], 'action_needed' => '' === $why && Settings::get( 'enabled' ) ] );
+		return null;
+	}
+
+	/** @return array{0:array<string,array>,1:string,2:array<string,string>} [articles, model, failed lang => error] */
+	private function ai_articles( array $row, array $transcript, int $min ): array {
+		$targets = Languages::targets();
+		$langs   = self::primary_first( self::primary( $transcript['lang'], $targets ), $targets );
+		[ $articles, $usage, $model, $rewrote, $failed ] = $this->write( Provider_Factory::make(), $this->with_details( $row ), $transcript['text'], $min, $langs );
+		if ( $rewrote ) {
+			Logger::info( 'rewrite_pass', 'The first draft did not meet the length, structure, or SEO rules and was rewritten automatically.', (string) $row['video_id'] );
+		}
+		$this->update(
+			(int) $row['id'],
+			[
+				'payload'        => wp_json_encode( $articles, JSON_UNESCAPED_UNICODE ),
+				'model'          => substr( $model, 0, 100 ),
+				'prompt_version' => Prompt::VERSION,
+				'tokens_in'      => $usage['in'],
+				'tokens_out'     => $usage['out'],
+			]
+		);
+		return [ $articles, $model, $failed ];
+	}
+
+	/** Without AI there is no translation: one article in the transcript language (if it is a target language). Same shape as ai_articles(). */
+	private function plain_article( array $row, array $transcript ): array {
+		$articles = [ self::primary( $transcript['lang'], Languages::targets() ) => Plain_Article::build( (string) $row['title'], $transcript['text'] ) ];
+		$this->update( (int) $row['id'], [ 'payload' => wp_json_encode( $articles, JSON_UNESCAPED_UNICODE ), 'model' => '', 'prompt_version' => '' ] );
+		return [ $articles, '', [] ];
+	}
+
+	/** @param array $row The row as it was before process() changed it. */
+	private function process_failed( array $row, bool $dry, bool $ai, \Throwable $e ): void {
+		$vid = (string) $row['video_id'];
+		// HTTP 429 (rate limit / quota) is temporary and not the video's fault: do not use up its 3 attempts.
+		$limited  = 429 === (int) $e->getCode();
+		$attempts = (int) $row['attempts'] + ( $limited ? 0 : 1 );
+		$retry    = $this->plan_retry( $vid, $e );
+		// "failed" puts the video in the queue. A dry-run must not do that to a video that was not in it.
+		$status = $dry && ! in_array( $row['status'], [ 'pending', 'processing', 'failed' ], true ) ? $row['status'] : 'failed';
+		$this->update( (int) $row['id'], [ 'status' => $status, 'attempts' => $attempts, 'error' => mb_substr( "[{$this->step}] " . $e->getMessage(), 0, 500 ) ] );
+		Logger::error(
+			'process_failed',
+			"Could not process the video, failed at step {$this->step}: " . $e->getMessage() . $retry,
+			$vid,
+			Logger::exception_context( $e, [ 'step' => $this->step, 'attempt' => $attempts, 'action_needed' => '' === $retry && ( $limited ? ! $dry : $attempts >= self::MAX_ATTEMPTS ), 'mode' => $ai ? 'ai' : 'plain', 'dry_run' => $dry ] )
+		);
+	}
+
+	/** Text for the "error" column of a video, or null when there is nothing to say. */
+	private static function notes( array ...$lists ): ?string {
+		$notes = array_merge( ...$lists );
+		return $notes ? mb_substr( implode( '; ', $notes ), 0, 900 ) : null;
+	}
+
+	/** @param array<string,int> $posts "ID #12, EN #13" */
+	private static function post_list( array $posts ): string {
+		return implode( ', ', array_map( static fn( $lang, $pid ) => strtoupper( $lang ) . " #{$pid}", array_keys( $posts ), $posts ) );
 	}
 
 	/** Plans another try after a temporary failure. @return string Note for the log, '' when nothing was planned. */
@@ -812,7 +847,7 @@ class Pipeline {
 				$t       = Db::table( 'videos' );
 
 				if ( '' !== $only ) {
-					$rows = array_filter( [ $this->row( $only ) ] );
+					$rows = array_filter( [ Db::video( $only ) ] );
 				} else {
 					// Skip heavy columns (transcript, payload): only needed for videos actually processed, fetched in complete_one().
 					$rows = (array) $wpdb->get_results( "SELECT id, video_id, title, posts_json, post_id_id, post_id_en FROM {$t} WHERE status IN ('published','scheduled','drafted') AND ( posts_json IS NOT NULL OR post_id_id > 0 OR post_id_en > 0 ) ORDER BY updated_at ASC, id ASC", ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
@@ -824,25 +859,7 @@ class Pipeline {
 				Logger::info( 'complete_start', 'Completing languages (' . implode( ', ', $targets ) . ') for ' . ( '' === $only ? count( $rows ) . ' videos' : "video {$only}" ) . '.' );
 				Progress::merge( [ 'total' => count( $rows ), 'message' => $rows ? 'Completing missing languages...' : 'Every video already has all target languages.' ] );
 
-				foreach ( array_values( $rows ) as $i => $row ) {
-					if ( Usage::exceeded() ) {
-						$this->budget_notice( count( $rows ) - $i );
-						break;
-					}
-					if ( $i > 0 && $this->out_of_time() ) {
-						$this->paused = true;
-						break;
-					}
-					Lock::touch();
-					Progress::merge( [ 'processed' => $i, 'message' => 'Completing languages: ' . ( $row['title'] ?: $row['video_id'] ) ] );
-					$status = $this->complete_one( $row, $targets );
-					if ( $this->paused ) {
-						break;
-					}
-					$this->video_done( (string) $row['video_id'], count( $rows ) - $i - 1 );
-					$stats[ $status ] = ( $stats[ $status ] ?? 0 ) + 1;
-					Progress::merge( [ 'processed' => $i + 1, 'stats' => $stats ] );
-				}
+				$this->each_article( $rows, 'Completing languages', fn( $row ) => $this->complete_one( $row, $targets ), $stats );
 				Logger::info( 'complete_end', 'Completing languages finished.', '', $stats );
 				return true;
 			}
@@ -850,12 +867,40 @@ class Pipeline {
 		return $stats;
 	}
 
+	/**
+	 * Runs $work for every video until the AI budget or the time of this request is used up.
+	 *
+	 * @param callable(array $row): string $work Returns the result to count in $stats.
+	 */
+	private function each_article( array $rows, string $label, callable $work, array &$stats ): void {
+		$total = count( $rows );
+		foreach ( array_values( $rows ) as $i => $row ) {
+			if ( Usage::exceeded() ) {
+				$this->budget_notice( $total - $i );
+				return;
+			}
+			if ( $i > 0 && $this->out_of_time() ) {
+				$this->paused = true;
+				return;
+			}
+			Lock::touch();
+			Progress::merge( [ 'processed' => $i, 'message' => "{$label}: " . ( $row['title'] ?: $row['video_id'] ) ] );
+			$status = $work( $row );
+			if ( $this->paused ) {
+				return;
+			}
+			$this->video_done( (string) $row['video_id'], $total - $i - 1 );
+			$stats[ $status ] = ( $stats[ $status ] ?? 0 ) + 1;
+			Progress::merge( [ 'processed' => $i + 1, 'stats' => $stats ] );
+		}
+	}
+
 	/** @return string completed | skipped | failed */
 	private function complete_one( array $row, array $targets ): string {
 		$vid = (string) $row['video_id'];
 		$id  = (int) $row['id'];
 		if ( $this->starts > 1 && null !== Post_Sync::adopt( $row ) ) { // The dead process may have created posts it could not store.
-			$row = $this->row( $vid ) ?? $row;
+			$row = Db::video( $vid ) ?? $row;
 		}
 		$posts = Languages::posts_map( $row );
 
@@ -867,9 +912,9 @@ class Pipeline {
 
 		$this->retries = true;
 
-		$step = 'provider';
+		$this->step = 'provider';
 		try {
-			$row      = $this->with_details( $this->row( $vid ) ?? $row ); // Full row (transcript, payload, tokens) only for videos being processed.
+			$row      = $this->with_details( Db::video( $vid ) ?? $row ); // Full row (transcript, payload, tokens) only for videos being processed.
 			$provider = Provider_Factory::make();
 
 			// The transcript stays the reference (fetched if missing and Supadata is enabled).
@@ -880,37 +925,37 @@ class Pipeline {
 				Logger::warning( 'transcript_failed', 'Could not fetch the transcript (skipped, the source article is used): ' . $e->getMessage(), $vid, Logger::exception_context( $e ) );
 			}
 
-			$step   = 'source_article';
+			$this->step = 'source_article';
 			$source = $this->source_article( $live );
 			if ( ! $source ) {
 				throw new \RuntimeException( 'The source article was not found.' );
 			}
 
-			$step = 'generate_ai';
+			$this->step = 'generate_ai';
 			$min  = Settings::min_words();
 			[ $articles, $usage, $model, , $failed ] = $this->write( $provider, $row, $transcript, $min, $missing, $source );
 
-			$step = 'quality_gate';
+			$this->step = 'quality_gate';
 			$soft = $this->problems( $articles, $min, $row );
 
-			$step = 'publish';
+			$this->step = 'publish';
 			$res  = $this->publisher->publish_missing( $row, $articles, $posts, (bool) $soft, (int) $posts[ $source['lang'] ] );
 			foreach ( $res['new'] as $pid ) {
 				Publisher::stamp_model( (int) $pid, $model );
 			}
 
-			$notes = array_merge( $soft, $res['warnings'], $failed ? [ 'Languages that could not be created: ' . strtoupper( implode( ', ', array_keys( $failed ) ) ) ] : [] );
+			$missed = $failed ? [ 'Languages that could not be created: ' . strtoupper( implode( ', ', array_keys( $failed ) ) ) ] : [];
 			$this->update(
 				$id,
 				[
 					'tokens_in'  => (int) $row['tokens_in'] + $usage['in'],
 					'tokens_out' => (int) $row['tokens_out'] + $usage['out'],
 					'model'      => substr( $model, 0, 100 ),
-					'error'      => $notes ? mb_substr( implode( '; ', $notes ), 0, 900 ) : null,
+					'error'      => self::notes( $soft, $res['warnings'], $missed ),
 				] + Languages::db_columns( $res['posts'] )
 			);
 
-			$summary = implode( ', ', array_map( fn( $l, $p ) => strtoupper( $l ) . " #{$p}", array_keys( $res['new'] ), $res['new'] ) );
+			$summary = self::post_list( $res['new'] );
 			if ( $soft ) {
 				Logger::warning( 'quality_gate', 'The additional languages failed the quality gate and were saved as drafts: ' . implode( '; ', $soft ), $vid, [ 'posts' => $res['new'] ] );
 			} else {
@@ -921,8 +966,8 @@ class Pipeline {
 			return 'paused';
 		} catch ( \Throwable $e ) {
 			// Video status is left unchanged: already published articles stay safe.
-			$this->update( $id, [ 'error' => mb_substr( "Completing languages failed [{$step}]: " . $e->getMessage(), 0, 500 ) ] );
-			Logger::error( 'complete_failed', 'Could not complete languages (' . implode( ', ', $missing ) . "), failed at step {$step}: " . $e->getMessage(), $vid, Logger::exception_context( $e, [ 'step' => $step, 'languages' => $missing ] ) );
+			$this->update( $id, [ 'error' => mb_substr( "Completing languages failed [{$this->step}]: " . $e->getMessage(), 0, 500 ) ] );
+			Logger::error( 'complete_failed', 'Could not complete languages (' . implode( ', ', $missing ) . "), failed at step {$this->step}: " . $e->getMessage(), $vid, Logger::exception_context( $e, [ 'step' => $this->step, 'languages' => $missing ] ) );
 			return 'failed';
 		}
 	}
@@ -942,30 +987,12 @@ class Pipeline {
 			false,
 			$only,
 			function ( array &$stats ) use ( $only, $limit ): bool {
-				$rows = '' !== $only ? array_filter( [ $this->row( $only ) ] ) : self::outdated( $limit ?: max( 1, (int) Settings::get( 'max_videos_per_run' ) ) );
+				$rows = '' !== $only ? array_filter( [ Db::video( $only ) ] ) : self::outdated( $limit ?: max( 1, (int) Settings::get( 'max_videos_per_run' ) ) );
 
 				Logger::info( 'refresh_start', 'Updating ' . ( '' === $only ? count( $rows ) . ' articles' : "the articles of video {$only}" ) . ' to prompt ' . Prompt::VERSION . '.' );
 				Progress::merge( [ 'total' => count( $rows ), 'message' => $rows ? 'Updating old articles...' : 'Every AI article already uses the latest prompt.' ] );
 
-				foreach ( array_values( $rows ) as $i => $row ) {
-					if ( Usage::exceeded() ) {
-						$this->budget_notice( count( $rows ) - $i );
-						break;
-					}
-					if ( $i > 0 && $this->out_of_time() ) {
-						$this->paused = true;
-						break;
-					}
-					Lock::touch();
-					Progress::merge( [ 'processed' => $i, 'message' => 'Updating: ' . ( $row['title'] ?: $row['video_id'] ) ] );
-					$status = $this->refresh_one( $row, '' !== $only );
-					if ( $this->paused ) {
-						break;
-					}
-					$this->video_done( (string) $row['video_id'], count( $rows ) - $i - 1 );
-					$stats[ $status ] = ( $stats[ $status ] ?? 0 ) + 1;
-					Progress::merge( [ 'processed' => $i + 1, 'stats' => $stats ] );
-				}
+				$this->each_article( $rows, 'Updating', fn( $row ) => $this->refresh_one( $row, '' !== $only ), $stats );
 				Logger::info( 'refresh_end', 'Updating articles finished.', '', $stats );
 				return true;
 			}
@@ -1015,22 +1042,22 @@ class Pipeline {
 		}
 		$this->retries = false;
 
-		$step = 'transcript';
+		$this->step = 'transcript';
 		try {
-			$row        = $this->with_details( $this->row( $vid ) ?? $row );
+			$row        = $this->with_details( Db::video( $vid ) ?? $row );
 			$transcript = Transcripts::ensure( $row );
 			if ( '' === $transcript['text'] ) {
 				throw new Config_Error( 'No transcript available (the Supadata API key is empty).' );
 			}
 
-			$step     = 'generate_ai';
+			$this->step = 'generate_ai';
 			$provider = Provider_Factory::make();
 			$min      = Settings::min_words();
 			$langs    = self::primary_first( self::primary( $transcript['lang'], array_keys( $posts ) ), array_keys( $posts ) );
 			[ $articles, $usage, $model, , $failed ] = $this->write( $provider, $row, $transcript['text'], $min, $langs );
 
 			// A live article is only replaced by a version that passes the gate.
-			$step = 'quality_gate';
+			$this->step = 'quality_gate';
 			$good = [];
 			$soft = [];
 			foreach ( $articles as $lang => $art ) {
@@ -1045,7 +1072,7 @@ class Pipeline {
 				throw new \RuntimeException( 'Every new version failed the quality gate, the old articles were kept: ' . implode( '; ', $soft ) );
 			}
 
-			$step  = 'publish';
+			$this->step = 'publish';
 			$posts = self::rewritable( $posts, $requested ); // Again: an article can be edited while the AI writes.
 			if ( ! $posts ) {
 				return 'skipped';
@@ -1068,14 +1095,14 @@ class Pipeline {
 					'error'      => $notes ? mb_substr( 'Articles partly updated: ' . implode( '; ', $notes ), 0, 900 ) : null,
 				] + ( $complete ? [ 'prompt_version' => Prompt::VERSION ] : [] )
 			);
-			Logger::info( 'article_refreshed', 'Articles updated to prompt ' . Prompt::VERSION . ': ' . implode( ', ', array_map( fn( $l, $p ) => strtoupper( $l ) . " #{$p}", array_keys( $updated ), $updated ) ) . '.', $vid );
+			Logger::info( 'article_refreshed', 'Articles updated to prompt ' . Prompt::VERSION . ': ' . self::post_list( $updated ) . '.', $vid );
 			return $complete ? 'refreshed' : 'refreshed_partly';
 		} catch ( Paused $e ) {
 			return 'paused';
 		} catch ( \Throwable $e ) {
 			// Status and live posts stay unchanged.
-			$this->update( $id, [ 'error' => mb_substr( "Updating the articles failed [{$step}]: " . $e->getMessage(), 0, 500 ) ] );
-			Logger::error( 'refresh_failed', "Could not update the articles, failed at step {$step}: " . $e->getMessage(), $vid, Logger::exception_context( $e, [ 'step' => $step ] ) );
+			$this->update( $id, [ 'error' => mb_substr( "Updating the articles failed [{$this->step}]: " . $e->getMessage(), 0, 500 ) ] );
+			Logger::error( 'refresh_failed', "Could not update the articles, failed at step {$this->step}: " . $e->getMessage(), $vid, Logger::exception_context( $e, [ 'step' => $this->step ] ) );
 			return 'failed';
 		}
 	}
@@ -1091,12 +1118,12 @@ class Pipeline {
 				continue;
 			}
 			$html = (string) $post->post_content;
+			$faq  = Publisher::read_faq( $html );
 			$html = preg_replace( '/<!--.*?-->/s', '', $html ) ?? $html;
 			$html = preg_replace( '/\[shortsmith_video[^\]]*\]/', '', $html ) ?? $html;
 			$html = preg_replace( '#<section class="shortsmith-(faq|related)">.*?</section>#s', '', $html ) ?? $html;
 			$html = preg_replace( '#<p class="shortsmith-ai-note">.*?</p>#s', '', $html ) ?? $html;
-			$faq  = json_decode( (string) get_post_meta( (int) $pid, '_shortsmith_faq', true ), true );
-			return self::as_source( (string) $lang, [ 'title' => (string) $post->post_title, 'content_html' => trim( $html ), 'faq' => is_array( $faq ) ? $faq : [], 'categories' => array_values( Terms::of_post( (int) $pid, 'category' ) ) ] );
+			return self::as_source( (string) $lang, [ 'title' => (string) $post->post_title, 'content_html' => trim( $html ), 'faq' => $faq, 'categories' => array_values( Terms::of_post( (int) $pid, 'category' ) ) ] );
 		}
 		return null;
 	}
@@ -1130,11 +1157,5 @@ class Pipeline {
 
 	private function update( int $id, array $data ): void {
 		Db::update( 'videos', $data, [ 'id' => $id ] );
-	}
-
-	private function row( string $video_id ): ?array {
-		global $wpdb;
-		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', $video_id ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
-		return $row ?: null;
 	}
 }

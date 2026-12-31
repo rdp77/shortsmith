@@ -84,8 +84,7 @@ class Scheduler {
 	}
 
 	public static function handle_retry( $video_id ): void {
-		global $wpdb;
-		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT status, ai_mode, posts_json, post_id_id, post_id_en FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', (string) $video_id ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
+		$row = Db::video( (string) $video_id, 'status, ai_mode, posts_json, post_id_id, post_id_en' );
 		$job = [ 'video_id' => (string) $video_id ];
 		if ( $row && 'failed' === $row['status'] ) {
 			$job += [ 'kind' => 'run', 'mode' => (string) $row['ai_mode'] ];

@@ -35,8 +35,7 @@ class Post_Sync {
 		if ( '' === $vid ) {
 			return;
 		}
-		global $wpdb;
-		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT ' . self::COLUMNS . ' FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', $vid ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
+		$row = Db::video( $vid, self::COLUMNS );
 		if ( ! $row ) {
 			return;
 		}

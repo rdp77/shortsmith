@@ -435,6 +435,54 @@ switch ( $step ) {
 		check( 'the update marks articles opened in the editor, once', get_post_meta( $opened, Manual_Edits::META ), [ '1' ] );
 		break;
 
+	case 'dry-run-fails': // A failed dry-run must not queue a video that was not in the queue.
+		add_filter( 'pre_wp_mail', '__return_true' );
+		fake_http( static fn(): array => [ 400, [ 'message' => 'no' ] ] );
+		foreach ( [ 'skipped', 'duplicate', 'dryrun', 'needs_transcript', 'pending' ] as $i => $status ) {
+			$vid = "dry0000000{$i}";
+			video( $vid, [], [ 'status' => $status, 'model' => '' ] );
+			( new Pipeline() )->run( true, $vid );
+			$row = video_row( $vid );
+			check( "a failed dry-run of a {$status} video", [ $row['status'], str_contains( (string) $row['error'], '[generate_ai]' ) ], [ 'pending' === $status ? 'failed' : $status, true ] );
+		}
+		video( 'dry00000009', [], [ 'status' => 'skipped', 'model' => '' ] );
+		( new Pipeline() )->run( false, 'dry00000009' );
+		check( 'a failed real run is still retried', video_row( 'dry00000009' )['status'], 'failed' );
+		$wpdb->query( 'DELETE FROM ' . Db::table( 'videos' ) . " WHERE video_id LIKE 'dry%'" );
+		break;
+
+	case 'temperature': // Reasoning models only accept their default temperature.
+		$sent = [];
+		fake_http( static function ( string $url, array $args ) use ( &$sent ): array {
+			$body   = json_decode( $args['body'], true );
+			$sent[] = [ isset( $body['temperature'] ), $body['response_format']['type'] ?? '' ];
+			return isset( $body['temperature'] )
+				? [ 400, [ 'error' => [ 'message' => "Unsupported value: 'temperature' does not support 0.5 with this model." ] ] ]
+				: good_answer( 'id', 'kata suhu' );
+		} );
+		$res = ( new Shortsmith\Provider_Openai() )->generate( [ 'video_id' => 'x' ], 'Halo.', '', [ 'langs' => [ 'id' ] ] );
+		check( 'the request is repeated without temperature, in the same format', [ $res['model'], $sent ], [ 'fake', [ [ true, 'json_schema' ], [ false, 'json_schema' ] ] ] );
+		break;
+
+	case 'edited-faq':
+		$section = '<section class="shortsmith-faq"><h2>FAQ</h2><h3>Q&amp;A baru?</h3><p>Jawaban <em>baru</em>.</p></section>';
+		$id      = article( 'fq000000001', 'faq', 'publish', 'id', "<p>Isi.</p>{$section}" );
+		update_post_meta( $id, '_shortsmith_faq', wp_json_encode( [ [ 'q' => 'Lama?', 'a' => 'Lama.' ] ] ) );
+		video( 'fq000000001', [ 'id' => $id ], [ 'published_at' => Db::now() ] );
+		$head = static function () use ( $id ): string {
+			$GLOBALS['wp_query'] = new WP_Query( [ 'p' => $id ] );
+			the_post();
+			ob_start();
+			Seo::print_head();
+			return ob_get_clean();
+		};
+		check( 'the schema has the FAQ on the page', [ str_contains( $head(), '"Q\u0026A baru?"' ), str_contains( $head(), 'Jawaban baru.' ), str_contains( $head(), 'Lama' ) ], [ true, true, false ] );
+		$source = ( new ReflectionMethod( Pipeline::class, 'source_article' ) )->invoke( new Pipeline(), [ 'id' => $id ] );
+		check( 'translations use it too', $source['faq'], [ [ 'q' => 'Q&A baru?', 'a' => 'Jawaban baru.' ] ] );
+		wp_update_post( [ 'ID' => $id, 'post_content' => '<p>Isi.</p>' ] );
+		check( 'no FAQ schema after the FAQ was removed', str_contains( $head(), 'FAQPage' ), false );
+		break;
+
 	case 'cleanup':
 		$old  = gmdate( 'Y-m-d H:i:s', time() - 5 * YEAR_IN_SECONDS );
 		$data = [ 'created_at' => $old, 'payload' => '{}', 'payload_pruned_at' => $old ];
