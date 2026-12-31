@@ -212,6 +212,13 @@ uninstall.php             optional cleanup
 CHANGELOG.md
 ```
 
+## Release
+
+1. Set the new version in `shortsmith.php` (twice), describe it in `CHANGELOG.md`, and commit to `main`.
+2. Run `bash release.sh`. It needs the [GitHub CLI](https://cli.github.com/), signed in.
+
+The script pushes `main`, waits for the tests on GitHub, publishes the release with the notes from the changelog, and waits until `shortsmith.zip` is attached. It stops before the release when something is wrong.
+
 ## Security
 
 - API keys and the SMTP password are stored encrypted with a random key that the plugin keeps in the database, so changing the WordPress salts does not affect them. Someone with the whole database or a backup of it can decrypt them, so keep backups private.
