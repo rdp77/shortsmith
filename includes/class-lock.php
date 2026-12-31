@@ -17,11 +17,15 @@ class Lock {
 	/** Whether this process holds the lock, so other requests (connection tests) never keep a dead lock alive. */
 	private static bool $mine = false;
 
+	/** Heartbeat value this process wrote last. Another value in the database = another process took the lock over. */
+	private static int $beat = 0;
+
 	public static function acquire(): bool {
 		global $wpdb;
 		$now = time();
 		if ( $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no')", self::NAME, $now ) ) ) { // phpcs:ignore WordPress.DB.PreparedSQL
 			self::$mine = true;
+			self::$beat = $now;
 			return true;
 		}
 
@@ -36,22 +40,34 @@ class Lock {
 			Logger::warning( 'lock_stale', 'The previous run lock was stale (that process probably died from a timeout or fatal error) and was taken over.', '', [ 'last_beat' => gmdate( 'c', $beat ) ] );
 		}
 		self::$mine = $taken;
+		self::$beat = $now;
 		return $taken;
 	}
 
 	/** Refresh the heartbeat so a long run is not considered dead. */
 	public static function touch(): void {
-		if ( ! self::$mine ) {
+		$now = time();
+		if ( ! self::$mine || $now === self::$beat ) {
 			return;
 		}
 		global $wpdb;
-		$wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s", time(), self::NAME ) ); // phpcs:ignore WordPress.DB.PreparedSQL
+		$updated = $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s AND option_value = %s", $now, self::NAME, self::$beat ) ); // phpcs:ignore WordPress.DB.PreparedSQL
+		if ( $updated ) {
+			self::$beat = $now;
+		} elseif ( 0 === $updated ) {
+			self::$mine = false;
+			Logger::warning( 'lock_lost', 'This run was silent for so long that another process took over its lock.' );
+		}
 	}
 
+	/** Never removes the lock of a process that took over. */
 	public static function release(): void {
+		if ( ! self::$mine ) {
+			return;
+		}
 		self::$mine = false;
 		global $wpdb;
-		$wpdb->delete( $wpdb->options, [ 'option_name' => self::NAME ] );
+		$wpdb->delete( $wpdb->options, [ 'option_name' => self::NAME, 'option_value' => (string) self::$beat ] );
 	}
 
 	/** Whether this process runs a job right now. */

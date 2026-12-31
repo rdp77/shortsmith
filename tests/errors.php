@@ -18,6 +18,7 @@ t( 'failure: missing setting', Failure::is_account( $unset ), true );
 t( 'failure: rate limit is temporary', Failure::is_temporary( $http( 429 ) ), true );
 t( 'failure: server error is temporary', Failure::is_temporary( $http( 503 ) ), true );
 t( 'failure: network error is temporary', Failure::is_temporary( $gone ), true );
+t( 'failure: temporary exceptions', array_map( [ Failure::class, 'temporary' ], [ new Temporary_Error( 'x' ), new RuntimeException( 'x', 429 ), new RuntimeException( 'x', 503 ), new RuntimeException( 'x', 404 ), new RuntimeException( 'x' ) ] ), [ true, true, true, false, false ] );
 t( 'failure: code error is neither', [ Failure::is_temporary( $other ), Failure::is_account( $other ) ], [ false, false ] );
 
 // ---- Email rules

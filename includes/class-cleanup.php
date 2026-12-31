@@ -14,6 +14,7 @@ class Cleanup {
 		$videos = Db::table( 'videos' );
 		$logs   = Db::table( 'logs' );
 		$rows   = max( 50, (int) $s['retention_rows'] );
+		$recent = gmdate( 'Y-m-d H:i:s', time() - WEEK_IN_SECONDS );
 		$cutoff = gmdate( 'Y-m-d H:i:s', time() - max( 7, (int) $s['retention_days'] ) * DAY_IN_SECONDS );
 
 		// Id of the Nth newest row: rows with a smaller id count as "old".
@@ -23,10 +24,12 @@ class Cleanup {
 		$pruned = (int) $wpdb->query(
 			$wpdb->prepare(
 				"UPDATE {$videos} SET payload = NULL, transcript = NULL, payload_pruned_at = %s
-				 WHERE payload_pruned_at IS NULL
+				 WHERE ( payload IS NOT NULL OR transcript IS NOT NULL )
+				   AND updated_at < %s
 				   AND status NOT IN ('pending','processing','needs_transcript')
 				   AND ( created_at < %s OR id < %d )", // phpcs:ignore WordPress.DB.PreparedSQL
 				Db::now(),
+				$recent, // An old video that was just worked on keeps its data for a week.
 				$cutoff,
 				$edge_v
 			)

@@ -5,6 +5,7 @@ defined( 'ABSPATH' ) || exit;
 
 /** Creates posts (ID and/or EN), links them, and assigns publish slots. */
 class Publisher {
+	private const NO_SLOT = 'There is no free publish slot in the next 60 days. Raise the number of articles per day in Settings.';
 
 	/**
 	 * Publish articles from one video for every language in $articles (lang => article).
@@ -17,9 +18,14 @@ class Publisher {
 			throw new \RuntimeException( 'There are no articles to publish.' );
 		}
 		$s = Settings::all();
-		[ $post_status, $when ] = ( $force_draft || 'draft' === $s['publish_mode'] ) ? [ 'draft', null ] : $this->slot();
+		$draft = $force_draft || 'draft' === $s['publish_mode'];
+		[ $post_status, $when ] = $draft ? [ 'draft', null ] : $this->slot();
 
 		$r = $this->create( $video, $articles, [], $post_status, $when );
+		if ( ! $draft && 'draft' === $post_status ) {
+			$r['warnings'][] = self::NO_SLOT;
+			Logger::warning( 'no_publish_slot', 'The article was saved as a draft. ' . self::NO_SLOT, (string) $video['video_id'], [ 'post_ids' => $r['posts'] ] );
+		}
 		return [
 			'status'     => 'publish' === $post_status ? 'published' : ( 'future' === $post_status ? 'scheduled' : 'drafted' ),
 			'posts'      => $r['posts'],
@@ -40,8 +46,7 @@ class Publisher {
 		if ( ! $articles || ! $existing ) {
 			throw new \RuntimeException( 'There is no new article or no source article.' );
 		}
-		$src = (int) reset( $existing );
-		$st  = get_post_status( $src );
+		$st = get_post_status( $source_post );
 
 		$post_status = 'draft';
 		$when        = null;
@@ -49,7 +54,7 @@ class Publisher {
 			if ( 'publish' === $st ) {
 				[ $post_status, $when ] = [ 'publish', null ];
 			} elseif ( 'future' === $st ) {
-				$dt = get_post_datetime( $src );
+				$dt = get_post_datetime( $source_post );
 				if ( $dt ) {
 					[ $post_status, $when ] = [ 'future', $dt ];
 				}
@@ -218,7 +223,7 @@ class Publisher {
 				continue;
 			}
 			$code = (string) get_post_meta( $pid, '_shortsmith_lang', true ) ?: Languages::configured_code( (string) $key );
-			$res  = wp_update_post( wp_slash( [ 'ID' => $pid ] + $this->fields( $vid, $art, $code, (string) $key, array_keys( Terms::of_post( $pid, 'post_tag' ) ) ) ), true );
+			$res  = Manual_Edits::overwrite( wp_slash( [ 'ID' => $pid ] + $this->fields( $vid, $art, $code, (string) $key, array_keys( Terms::of_post( $pid, 'post_tag' ) ) ) ) );
 			if ( is_wp_error( $res ) ) {
 				throw new \RuntimeException( "Could not update post #{$pid}: " . $res->get_error_message() );
 			}
@@ -228,6 +233,11 @@ class Publisher {
 			$updated[ $key ] = $pid;
 		}
 		return $updated;
+	}
+
+	/** @return array<string,int> The articles that exist and are not in the trash (lang => post ID). */
+	public static function live( array $posts ): array {
+		return array_filter( $posts, static fn( $pid ) => ! in_array( get_post_status( (int) $pid ), [ false, 'trash' ], true ) );
 	}
 
 	/** @return array<string,int> The articles that still wait as a draft (lang => post ID). */
@@ -245,7 +255,7 @@ class Publisher {
 	public function release( array $drafts, bool $schedule ): \DateTimeImmutable {
 		[ $status, $when ] = $schedule ? $this->slot( true ) : [ 'publish', new \DateTimeImmutable( 'now', wp_timezone() ) ];
 		if ( ! $when ) {
-			throw new \RuntimeException( 'There is no free publish slot in the next 60 days. Raise the number of articles per day in Settings.' );
+			throw new \RuntimeException( self::NO_SLOT );
 		}
 		foreach ( $drafts as $pid ) {
 			$args = [ 'ID' => (int) $pid, 'post_status' => $status ];
