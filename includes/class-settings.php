@@ -30,6 +30,7 @@ class Settings {
 			'transcript' => 'Transcript (Supadata)',
 			'ai'         => 'AI and prompt',
 			'publish'   => 'Schedule and publishing',
+			'search'    => 'Search Console',
 			'notify'    => 'Notifications, SMTP, and monitoring',
 			'retention' => 'Data retention',
 		];
@@ -82,6 +83,10 @@ class Settings {
 			'target_languages'    => [ 'section' => 'publish', 'type' => 'langs', 'default' => 'id,en', 'label' => 'Article languages (ISO codes, comma-separated)', 'help' => 'Example: id,en or id,en,ms. Up to 6. If you use Polylang, every language must exist there. Languages that older videos do not have yet can be created from the Videos page.' ],
 			'lang_id'             => [ 'section' => 'publish', 'type' => 'text', 'default' => 'id', 'label' => 'Polylang slug for Indonesian', 'help' => 'Only change this if the Indonesian slug in Polylang is not id. If the slug does not exist, it is matched by locale automatically.' ],
 			'lang_en'             => [ 'section' => 'publish', 'type' => 'text', 'default' => 'en', 'label' => 'Polylang slug for English', 'help' => 'Only change this if the English slug in Polylang is not en. If the slug does not exist, it is matched by locale automatically.' ],
+
+			// Search Console.
+			'gsc_key'             => [ 'section' => 'search', 'type' => 'secret', 'default' => '', 'label' => 'Service account key (JSON)', 'help' => 'Optional. Shows Google clicks, impressions, and position per article. In Google Cloud: enable the Search Console API, create a service account, and create a JSON key. In Search Console: add the email of the service account as a user (Restricted is enough). Then paste the whole JSON file here.' ],
+			'gsc_site'            => [ 'section' => 'search', 'type' => 'text', 'default' => '', 'label' => 'Property', 'help' => 'Exactly as in Search Console: sc-domain:example.com for a domain property, or https://example.com/ for a URL prefix. Empty = the address of this site.' ],
 
 			// Notify.
 			'notify_email'        => [ 'section' => 'notify', 'type' => 'email', 'default' => '', 'label' => 'Notification recipient email', 'help' => 'Empty = site admin email.' ],

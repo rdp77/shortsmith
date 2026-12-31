@@ -106,6 +106,10 @@ class Jobs {
 			$label = 'Complete languages' . ( '' !== $job['langs'] ? ' (' . strtoupper( $job['langs'] ) . ')' : '' );
 		} elseif ( $job['dry'] ) {
 			$label = 'Dry-run';
+		} elseif ( 'saved' === $job['mode'] ) {
+			$label = 'Create article from dry-run';
+		} elseif ( 'anyway' === $job['mode'] ) {
+			$label = 'Create article anyway';
 		} elseif ( $one ) {
 			$label = 'plain' === $job['mode'] ? 'Create article without AI' : 'Create article';
 		} else {

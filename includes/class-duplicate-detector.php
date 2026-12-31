@@ -4,9 +4,10 @@ namespace Shortsmith;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Three-layer duplicate detection:
+ * Four-layer duplicate detection:
  * (a) video ID already exists in the plugin table, (b) post meta _shortsmith_video_id already exists on an article,
- * (c) the generated title or slug is too similar to an existing article.
+ * (c) the transcript is almost the same as that of a video with an article, checked before the AI writes,
+ * (d) the generated title or slug is too similar to an existing article.
  */
 class Duplicate_Detector {
 	const SIMILARITY_THRESHOLD = 0.88;
@@ -31,7 +32,37 @@ class Duplicate_Detector {
 		return array_values( array_diff( $rest, $posted ) );
 	}
 
-	/** Layer (c). Returns the ID of a similar post, or 0. */
+	/** Layer (c), for a Short that was uploaded again. Returns the ID of the other video's article, or 0. */
+	public function same_transcript( string $video_id, string $transcript ): int {
+		global $wpdb;
+		$rows = (array) $wpdb->get_results( $wpdb->prepare( 'SELECT transcript, posts_json, post_id_id, post_id_en FROM ' . Db::table( 'videos' ) . " WHERE video_id <> %s AND status IN ('published','scheduled','drafted') AND transcript IS NOT NULL ORDER BY id DESC LIMIT 200", $video_id ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
+		foreach ( $rows as $row ) {
+			$posts = self::same_words( $transcript, (string) $row['transcript'] ) ? Publisher::live( Languages::posts_map( $row ) ) : [];
+			if ( $posts ) {
+				return (int) reset( $posts );
+			}
+		}
+		return 0;
+	}
+
+	/**
+	 * Two transcripts that share at least 85% of their words. Different numbers always mean different videos ("Gold
+	 * price today: ..."). Fewer than 20 words say too little to compare. Pure function.
+	 */
+	public static function same_words( string $a, string $b ): bool {
+		[ $a, $b ] = array_map( static fn( $s ) => array_unique( explode( ' ', self::normalize( $s ) ) ), [ $a, $b ] );
+		if ( min( count( $a ), count( $b ) ) < 20 ) {
+			return false;
+		}
+		$numbers = static fn( array $words ) => array_filter( $words, static fn( $w ) => 1 === preg_match( '/\d/', $w ) );
+		if ( array_diff( $numbers( $a ), $b ) || array_diff( $numbers( $b ), $a ) ) {
+			return false;
+		}
+		$shared = count( array_intersect( $a, $b ) );
+		return $shared / ( count( $a ) + count( $b ) - $shared ) >= 0.85;
+	}
+
+	/** Layer (d). Returns the ID of a similar post, or 0. */
 	public function similar_post( string $title, string $slug ): int {
 		// Fetch post objects directly (one query) instead of IDs plus get_post() per row. Meta/term cache is not needed.
 		$posts = get_posts(

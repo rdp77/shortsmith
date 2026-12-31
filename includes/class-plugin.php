@@ -16,6 +16,7 @@ class Plugin {
 		Keywords::boot();
 		Auto_Links::boot();
 		Index_Now::boot();
+		Search_Console::boot();
 		Featured_Image::boot();
 
 		if ( is_admin() ) {
