@@ -202,14 +202,14 @@ class Youtube {
 	/**
 	 * Video details via videos.list (API key). Deleted or private videos are absent from the result.
 	 *
-	 * @return array<string,array{title:string,duration:int,landscape:bool,privacy:string,description:string,tags:string}>
+	 * @return array<string,array{title:string,duration:int,landscape:bool,description:string,tags:string}>
 	 */
 	public static function fetch_details( array $ids, string $api_key ): array {
 		$map = [];
 		foreach ( array_chunk( array_values( array_unique( $ids ) ), 50 ) as $chunk ) {
 			$url  = add_query_arg(
 				[
-					'part'      => 'snippet,contentDetails,status,player',
+					'part'      => 'snippet,contentDetails,player',
 					'maxHeight' => 720, // Makes the API return the player size, which has the video's aspect ratio.
 					'id'        => implode( ',', $chunk ),
 					'key'       => $api_key,
@@ -223,7 +223,6 @@ class Youtube {
 					'title'       => (string) ( $item['snippet']['title'] ?? '' ),
 					'duration'    => self::parse_duration( (string) ( $item['contentDetails']['duration'] ?? '' ) ),
 					'landscape'   => (int) ( $item['player']['embedWidth'] ?? 0 ) > (int) ( $item['player']['embedHeight'] ?? 0 ),
-					'privacy'     => (string) ( $item['status']['privacyStatus'] ?? '' ),
 					'description' => mb_substr( trim( (string) ( $item['snippet']['description'] ?? '' ) ), 0, 3000 ),
 					'tags'        => implode( ', ', array_slice( array_map( 'strval', (array) ( $item['snippet']['tags'] ?? [] ) ), 0, 20 ) ),
 				];

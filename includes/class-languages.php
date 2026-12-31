@@ -93,10 +93,10 @@ class Languages {
 	/** Language code used in the Polylang settings for a given ISO code. */
 	public static function configured_code( string $iso ): string {
 		if ( 'id' === $iso ) {
-			return (string) Settings::get( 'lang_id', 'id' );
+			return (string) Settings::get( 'lang_id' ) ?: 'id';
 		}
 		if ( 'en' === $iso ) {
-			return (string) Settings::get( 'lang_en', 'en' );
+			return (string) Settings::get( 'lang_en' ) ?: 'en';
 		}
 		return $iso;
 	}

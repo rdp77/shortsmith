@@ -27,8 +27,9 @@ class Db {
 		return gmdate( 'Y-m-d H:i:s' );
 	}
 
-	/** Site local time (used by publish_at). */
-	public static function local_now(): string {
-		return ( new \DateTimeImmutable( 'now', wp_timezone() ) )->format( 'Y-m-d H:i:s' );
+	/** One row of the videos table, or null. $columns is SQL, never input. */
+	public static function video( string $video_id, string $columns = '*' ): ?array {
+		global $wpdb;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT {$columns} FROM " . self::table( 'videos' ) . ' WHERE video_id = %s', $video_id ), ARRAY_A ) ?: null; // phpcs:ignore WordPress.DB.PreparedSQL
 	}
 }

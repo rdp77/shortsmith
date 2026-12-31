@@ -287,7 +287,6 @@ class Publisher {
 		$meta = [
 			'_shortsmith_video_id'       => $vid,
 			'_shortsmith_lang'           => $lang_code,
-			'_shortsmith_faq'            => wp_json_encode( $art['faq'], JSON_UNESCAPED_UNICODE ),
 			'_shortsmith_model'          => '',
 			'_shortsmith_prompt_version' => Prompt::VERSION,
 			// Written even when the SEO plugin is inactive: harmless, and ready if it is activated later.
@@ -364,6 +363,21 @@ class Publisher {
 			$html .= '<p class="shortsmith-ai-note"><em>' . Languages::ai_note( $lang_key, $link ) . "</em></p>\n";
 		}
 		return $html;
+	}
+
+	/**
+	 * The FAQ of an article as it is on the site now, with the changes made by hand. Reads the section written by
+	 * compose(). Pure function.
+	 *
+	 * @return array<int,array{q:string,a:string}>
+	 */
+	public static function read_faq( string $html ): array {
+		if ( ! preg_match( '#<section class="shortsmith-faq">(.*?)</section>#s', $html, $section ) ) {
+			return [];
+		}
+		preg_match_all( '#<h3[^>]*>(.*?)</h3>(.*?)(?=<h3[\s>]|$)#s', $section[1], $items, PREG_SET_ORDER );
+		$text = static fn( string $s ) => trim( preg_replace( '/\s+/u', ' ', html_entity_decode( strip_tags( str_replace( '</p>', '</p> ', $s ) ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ) ) ?? $s );
+		return array_map( static fn( $m ) => [ 'q' => $text( $m[1] ), 'a' => $text( $m[2] ) ], $items );
 	}
 
 	/**

@@ -235,8 +235,7 @@ class Settings {
 					break;
 				case 'number':
 					if ( is_numeric( $val ) ) {
-						$n = ! empty( $f['float'] ) ? (float) $val : (int) $val;
-						$n = max( $f['min'], min( $f['max'], $n ) );
+						$n = max( $f['min'], min( $f['max'], (int) $val ) );
 					} else {
 						$n = $f['default'];
 					}

@@ -477,6 +477,16 @@ t( 'missing keys: only what the settings use', $labels( [ 'channel_id' => '@a', 
 t( 'missing keys: other provider and SMTP', $labels( [ 'channel_id' => '@a', 'youtube_api_key' => 'x', 'supadata_api_key' => 'x', 'provider' => 'openai', 'smtp_enabled' => 1, 'smtp_user' => 'u' ] ), [ 'OpenAI-compatible: API key', 'SMTP password' ] );
 Settings::override( [] );
 
+// ---- Languages: an emptied Polylang slug falls back to the ISO code
+Settings::override( [ 'lang_id' => '', 'lang_en' => 'en-gb' ] );
+t( 'languages: site codes', [ Languages::configured_code( 'id' ), Languages::configured_code( 'en' ), Languages::configured_code( 'ms' ) ], [ 'id', 'en-gb', 'ms' ] );
+Settings::override( [] );
+
+// ---- Publisher::read_faq
+$faq_html = '<p>x</p><section class="shortsmith-faq"><h2>FAQ</h2>' . "\n" . '<h3 class="wp-block-heading">A &lt;b&gt;?</h3><p>Satu.</p><p>Dua.</p>' . "\n" . '<h3>B?</h3><p>Tiga.</p></section><h3>C?</h3>';
+t( 'faq: read from the article', Shortsmith\Publisher::read_faq( $faq_html ), [ [ 'q' => 'A <b>?', 'a' => 'Satu. Dua.' ], [ 'q' => 'B?', 'a' => 'Tiga.' ] ] );
+t( 'faq: no section', Shortsmith\Publisher::read_faq( '<h3>C?</h3><p>x</p>' ), [] );
+
 require __DIR__ . '/errors.php';
 require __DIR__ . '/links.php';
 

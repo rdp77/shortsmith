@@ -99,18 +99,17 @@ class Provider_Openai implements Provider {
 			throw new Config_Error( 'The model name is not set.' );
 		}
 
-		$res = Http::json(
-			'POST',
-			$base . '/chat/completions',
-			[
-				'Content-Type'  => 'application/json',
-				'Authorization' => 'Bearer ' . $key,
-			],
-			[ 'model' => $model ] + $body,
-			$timeout,
-			$attempts,
-			[ $key ]
-		);
+		$headers = [ 'Content-Type' => 'application/json', 'Authorization' => 'Bearer ' . $key ];
+		$send    = static fn( array $body ) => Http::json( 'POST', $base . '/chat/completions', $headers, [ 'model' => $model ] + $body, $timeout, $attempts, [ $key ] );
+		try {
+			$res = $send( $body );
+		} catch ( \RuntimeException $e ) {
+			if ( 400 !== $e->getCode() || false === stripos( $e->getMessage(), 'temperature' ) ) {
+				throw $e;
+			}
+			unset( $body['temperature'] ); // Reasoning models only accept their default.
+			$res = $send( $body );
+		}
 
 		$usage = [
 			'in'  => (int) ( $res['usage']['prompt_tokens'] ?? 0 ),
