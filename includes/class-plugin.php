@@ -10,6 +10,7 @@ class Plugin {
 		Notifier::boot();
 		Scheduler::boot();
 		Post_Sync::boot();
+		Manual_Edits::boot();
 		Seo::boot();
 		Embed::boot();
 		Keywords::boot();

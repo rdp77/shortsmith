@@ -2,6 +2,21 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.24.0] - 2026-12-31
+
+### Changed
+- **Updating old articles in bulk skips the ones you edited by hand.** To update such an article anyway, use the button of that video, which asks first. Edits made before this version were not recorded, so every article that was opened in the editor counts as edited.
+- **Timeouts and server errors are tried again after about 6 hours**, like rate limits, instead of waiting for the next weekly run. This also applies when the AI could not finish the revision of a draft.
+
+### Fixed
+- **A network timeout while fetching the transcript left the video on "needs transcript"**, and it was never tried again.
+- **New translations used the text the AI wrote first**, without the changes you made to the article since then.
+- Articles in the trash were translated and updated by the bulk buttons, which used AI tokens.
+- The daily cleanup never removed AI output and transcripts that were stored again after an earlier cleanup. Videos changed in the last 7 days now keep this data.
+- IndexNow got a key file on the wrong domain when Polylang uses one domain per language.
+- An article saved as a draft because every publish slot in the next 60 days is taken now says so in the video list and the Log.
+- A run that lost its lock no longer removes the lock of the run that took over.
+
 ## [0.23.0] - 2026-12-30
 
 ### Added

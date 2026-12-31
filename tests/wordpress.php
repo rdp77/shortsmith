@@ -1,7 +1,7 @@
 <?php
 /** One step of tests/wordpress.sh, run inside the WordPress container. Exits with 1 when a check fails. */
 
-use Shortsmith\{Admin, Db, Error_Tracker, Index_Now, Keywords, Lock, Logger, Duplicate_Detector, Languages, Migrator, Pipeline, Scheduler, Seo, Settings};
+use Shortsmith\{Admin, Cleanup, Db, Error_Tracker, Index_Now, Keywords, Lock, Logger, Duplicate_Detector, Languages, Manual_Edits, Migrator, Pipeline, Prompt, Publisher, Scheduler, Seo, Settings};
 
 $step = $argv[1];
 if ( 'install' === $step ) {
@@ -45,6 +45,28 @@ function fake_http( callable $answer ): void {
 /** A Shortsmith article. */
 function article( string $video, string $keyword, string $status = 'publish', string $lang = 'id', string $content = 'x' ): int {
 	return wp_insert_post( [ 'post_title' => $keyword, 'post_content' => $content, 'post_status' => $status, 'meta_input' => [ '_shortsmith_video_id' => $video, '_shortsmith_lang' => $lang, '_shortsmith_focus_keyword' => $keyword ] ] );
+}
+
+/** An AI answer that passes the quality gate. */
+function good_answer( string $lang, string $keyword ): array {
+	$line = 'en' === $lang ? 'This is the text of the article and it is for you with that in the example. ' : 'Ini adalah teks artikel yang dibuat untuk kamu dengan contoh dan penjelasan dari video itu. ';
+	$html = "<p>{$keyword}. {$line}</p>";
+	foreach ( range( 1, 4 ) as $n ) {
+		$html .= "<h2>Bagian {$n}</h2><p>" . str_repeat( $line, 15 ) . '</p>';
+	}
+	$article = [ 'title' => "{$keyword} {$lang} baru", 'focus_keyword' => $keyword, 'slug' => sanitize_title( "{$keyword} {$lang}" ), 'meta_description' => 'm', 'summary' => 's', 'content_html' => $html, 'faq' => array_fill( 0, 3, [ 'q' => 'Q', 'a' => 'A' ] ), 'tags' => [], 'categories' => [] ];
+	return [ 200, [ 'model' => 'fake', 'choices' => [ [ 'message' => [ 'content' => wp_json_encode( [ $lang => $article ] ) ] ] ] ] ];
+}
+
+/** A video row with stored articles (lang => post ID). */
+function video( string $video, array $posts, array $data = [] ): void {
+	global $wpdb;
+	$wpdb->insert( Db::table( 'videos' ), $data + Languages::db_columns( $posts ) + [ 'video_id' => $video, 'title' => $video, 'status' => 'published', 'model' => 'fake', 'prompt_version' => 'old', 'transcript' => 'Halo semua.', 'transcript_lang' => 'id', 'description' => '', 'created_at' => Db::now(), 'updated_at' => Db::now() ] );
+}
+
+function video_row( string $video ): array {
+	global $wpdb;
+	return $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', $video ), ARRAY_A );
 }
 
 $secrets = [ 'youtube_api_key' => 'yt', 'supadata_api_key' => 'su', 'gemini_api_key' => 'ge', 'openai_api_key' => 'op', 'smtp_pass' => 'sm' ];
@@ -299,6 +321,11 @@ switch ( $step ) {
 		} );
 		do_action( Index_Now::HOOK, $id );
 		check( 'sends the URL', $sent, [ [ 'https://api.indexnow.org/indexnow', [ 'host' => 'localhost', 'key' => $key, 'keyLocation' => "http://localhost/{$key}.txt", 'urlList' => [ get_permalink( $id ) ] ] ] ] );
+		$other = static fn() => 'https://en.example.com:8443/e/';
+		add_filter( 'post_link', $other );
+		do_action( Index_Now::HOOK, $id );
+		remove_filter( 'post_link', $other );
+		check( 'the key file is on the domain of the article', [ $sent[1][1]['host'], $sent[1][1]['keyLocation'] ], [ 'en.example.com', "https://en.example.com:8443/{$key}.txt" ] );
 		$code = 429;
 		do_action( Index_Now::HOOK, $id );
 		check( 'a rate limit is tried again', (bool) $planned( $id, 2 ), true );
@@ -314,6 +341,137 @@ switch ( $step ) {
 		check( 'nothing is sent for a trashed article', $sent, [] );
 		check( 'nothing is planned when off', $planned( article( 'in000000005', 'f' ) ), false );
 		update_option( 'permalink_structure', '' );
+		break;
+
+	case 'network': // Requests that time out.
+		add_filter( 'pre_wp_mail', '__return_true' );
+		$calls = 0; // Only the first AI answer arrives.
+		add_filter( 'pre_http_request', static function ( $pre, $args, $url ) use ( &$calls ) {
+			return str_contains( $url, '/transcript' ) || $calls > 1 ? new WP_Error( 'http_request_failed', 'timed out' ) : $pre;
+		}, 20, 3 );
+		fake_http( static function ( string $url, array $args ) use ( &$calls ): array {
+			if ( ! str_contains( $url, '/chat/completions' ) ) {
+				return [ 404 ];
+			}
+			++$calls;
+			$answer = good_answer( 'id', 'kata jaringan' );
+			$answer[1]['choices'][0]['message']['content'] = str_replace( 'Bagian 2', 'Bagian 1', $answer[1]['choices'][0]['message']['content'] ); // Needs a revision.
+			return $answer;
+		} );
+		$planned = static fn( string $vid ) => (bool) wp_next_scheduled( Scheduler::HOOK_RETRY, [ $vid ] );
+		video( 'net00000001', [], [ 'status' => 'pending', 'transcript' => null, 'model' => '' ] );
+		( new Pipeline() )->run( false, 'net00000001' );
+		check( 'a transcript timeout fails and is planned', [ video_row( 'net00000001' )['status'], $planned( 'net00000001' ) ], [ 'failed', true ] );
+
+		Settings::override( [ 'target_languages' => 'id' ] + Settings::all() );
+		video( 'net00000002', [], [ 'status' => 'pending', 'model' => '' ] );
+		( new Pipeline() )->run( true, 'net00000002' );
+		check( 'a dry-run keeps the first draft', [ video_row( 'net00000002' )['status'], $planned( 'net00000002' ) ], [ 'dryrun', false ] );
+		$calls = 0;
+		( new Pipeline() )->run( false, 'net00000002' );
+		check( 'a revision that times out is tried again later', [ $calls > 1, video_row( 'net00000002' )['status'], $planned( 'net00000002' ) ], [ true, 'failed', true ] );
+		foreach ( [ 'net00000001', 'net00000002' ] as $vid ) {
+			wp_clear_scheduled_hook( Scheduler::HOOK_RETRY, [ $vid ] );
+			$wpdb->delete( Db::table( 'videos' ), [ 'video_id' => $vid ] );
+		}
+		break;
+
+	case 'edits':
+		$sent = [];
+		fake_http( static function ( string $url, array $args ) use ( &$sent ): array {
+			if ( ! str_contains( $url, '/chat/completions' ) ) {
+				return [ 404 ];
+			}
+			$body   = json_decode( $args['body'], true );
+			$lang   = $body['response_format']['json_schema']['schema']['required'][0];
+			$sent[] = [ $lang, $body['messages'][1]['content'] ];
+			return good_answer( $lang, 'kata edit ' . substr( md5( $args['body'] ), 0, 8 ) ); // Unique, or it would need a revision.
+		} );
+		Settings::override( [ 'target_languages' => 'id,en', 'featured_image' => 0 ] + Settings::all() );
+		$text = static fn( int $id ): string => get_post( $id )->post_content;
+		$ids  = [ 'id' => article( 'ed000000001', 'edit satu' ), 'en' => article( 'ed000000001', 'edit one', 'publish', 'en' ) ];
+		video( 'ed000000001', $ids );
+		check( 'a new article is not edited', Manual_Edits::of( $ids ), [] );
+		wp_update_post( [ 'ID' => $ids['id'], 'post_status' => 'draft' ] );
+		wp_publish_post( $ids['id'] );
+		check( 'a status change is not an edit', Manual_Edits::of( $ids ), [] );
+		wp_update_post( [ 'ID' => $ids['id'], 'post_content' => 'My own text.' ] );
+		check( 'a text change is an edit', array_keys( Manual_Edits::of( $ids ) ), [ 'id' ] );
+
+		$trashed = article( 'ed000000002', 'sampah' );
+		video( 'ed000000002', [ 'id' => $trashed ] );
+		wp_trash_post( $trashed );
+		$own = article( 'ed000000003', 'milik sendiri' );
+		video( 'ed000000003', [ 'id' => $own ] );
+		wp_update_post( [ 'ID' => $own, 'post_content' => 'Mine.' ] );
+		check( 'edited and trashed articles are not outdated', array_column( Pipeline::outdated( 100 ), 'video_id' ), [ 'ed000000001' ] );
+		check( 'the count matches', Pipeline::outdated_count(), 1 );
+
+		( new Pipeline() )->run_refresh();
+		check( 'a bulk update only writes the unedited language', array_column( $sent, 0 ), [ 'en' ] );
+		check( 'and keeps the edited text', [ $text( $ids['id'] ), str_contains( $text( $ids['en'] ), 'Bagian 4' ) ], [ 'My own text.', true ] );
+		check( 'the video is up to date', [ video_row( 'ed000000001' )['prompt_version'], Pipeline::outdated_count() ], [ Prompt::VERSION, 0 ] );
+		( new Pipeline() )->run_refresh( 'ed000000003' );
+		check( 'a requested update replaces the text', [ str_contains( $text( $own ), 'Bagian 4' ), Manual_Edits::of( [ $own ] ) ], [ true, [] ] );
+
+		// Translations come from the article on the site, not from the stored AI answer. Trashed articles cost nothing.
+		$wpdb->query( 'UPDATE ' . Db::table( 'videos' ) . " SET status = 'skipped' WHERE video_id LIKE 'video%'" );
+		$wpdb->update( Db::table( 'videos' ), [ 'payload' => wp_json_encode( [ 'id' => [ 'title' => 'Old', 'content_html' => '<p>Stale text.</p>' ] ] ) ], [ 'video_id' => 'ed000000003' ] );
+		wp_update_post( [ 'ID' => $own, 'post_content' => '<!-- wp:paragraph --><p>Corrected by hand.</p><!-- /wp:paragraph -->' ] );
+		$sent = [];
+		( new Pipeline() )->run_complete();
+		check( 'only the video outside the trash is translated', array_column( $sent, 0 ), [ 'en' ] );
+		check( 'from the corrected text', [ str_contains( $sent[0][1], 'Corrected by hand.' ), str_contains( $sent[0][1], 'Stale text.' ), str_contains( $sent[0][1], 'wp:paragraph' ) ], [ true, false, false ] );
+		check( 'the translation is published like its source', get_post_status( Languages::posts_map( video_row( 'ed000000003' ) )['en'] ), 'publish' );
+		( new Pipeline() )->run_complete( 'ed000000002' );
+		check( 'a trashed article is not translated on request', count( $sent ), 1 );
+
+		$opened = article( 'ed000000004', 'dibuka' );
+		update_post_meta( $opened, '_edit_lock', time() . ':1' );
+		$migration = require SHORTSMITH_DIR . 'migrations/2026_12_31_000014_mark_edited_articles.php';
+		$migration['up']();
+		$migration['up']();
+		wp_cache_flush();
+		check( 'the update marks articles opened in the editor, once', get_post_meta( $opened, Manual_Edits::META ), [ '1' ] );
+		break;
+
+	case 'cleanup':
+		$old  = gmdate( 'Y-m-d H:i:s', time() - 5 * YEAR_IN_SECONDS );
+		$data = [ 'created_at' => $old, 'payload' => '{}', 'payload_pruned_at' => $old ];
+		video( 'cl000000001', [], $data + [ 'updated_at' => $old ] );
+		video( 'cl000000002', [], $data );
+		Cleanup::run();
+		check( 'data that came back is pruned again', [ video_row( 'cl000000001' )['payload'], video_row( 'cl000000001' )['transcript'] ], [ null, null ] );
+		check( 'recently used data stays', video_row( 'cl000000002' )['payload'], '{}' );
+		check( 'the second run finds nothing', Cleanup::run()['pruned'], 0 );
+		break;
+
+	case 'lock':
+		$value = static fn() => $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", Lock::NAME ) );
+		check( 'lock acquired', Lock::acquire(), true );
+		sleep( 1 );
+		Lock::touch();
+		check( 'the heartbeat moves', abs( time() - (int) $value() ) < 1 && Lock::mine(), true );
+		$wpdb->update( $wpdb->options, [ 'option_value' => '9999999999' ], [ 'option_name' => Lock::NAME ] ); // Another process took over.
+		sleep( 1 );
+		Lock::touch();
+		Lock::release();
+		check( 'the lock of another process stays', [ $value(), Lock::mine() ], [ '9999999999', false ] );
+		$wpdb->delete( $wpdb->options, [ 'option_name' => Lock::NAME ] );
+		Lock::acquire();
+		Lock::release();
+		check( 'the own lock is released', $value(), null );
+		break;
+
+	case 'full-slots':
+		Settings::override( [ 'publish_mode' => 'auto', 'publish_per_day' => 1, 'featured_image' => 0 ] + Settings::all() );
+		for ( $i = 0; $i <= 61; $i++ ) {
+			video( "sl{$i}", [], [ 'publish_at' => wp_date( 'Y-m-d 09:00:00', time() + $i * DAY_IN_SECONDS ) ] );
+		}
+		$article = json_decode( good_answer( 'id', 'slot penuh' )[1]['choices'][0]['message']['content'], true );
+		$res     = ( new Publisher() )->publish( [ 'video_id' => 'sl-new' ], $article, false );
+		check( 'without a free slot the draft says why', [ $res['status'], str_contains( implode( $res['warnings'] ), 'no free publish slot' ) ], [ 'drafted', true ] );
+		$wpdb->query( 'DELETE FROM ' . Db::table( 'videos' ) . " WHERE video_id LIKE 'sl%'" );
 		break;
 
 	case 'emails':
@@ -397,7 +555,7 @@ switch ( $step ) {
 
 	case 'fatal-job-check':
 	case 'fatal-memory-check':
-		Lock::release();
+		$wpdb->delete( $wpdb->options, [ 'option_name' => Lock::NAME ] ); // Left by the process that died.
 		$body = (string) get_option( 'test_sent' );
 		$log  = (string) $wpdb->get_var( 'SELECT message FROM ' . Db::table( 'logs' ) . " WHERE event = 'php_fatal' ORDER BY id DESC LIMIT 1" );
 		$text = 'fatal-job-check' === $step ? 'boom' : 'Allowed memory size';

@@ -11,6 +11,11 @@ class Failure {
 		return self::is_a( $context, Temporary_Error::class ) || 429 === $code || $code >= 500;
 	}
 
+	/** The same for an exception that was not logged yet. */
+	public static function temporary( \Throwable $e ): bool {
+		return self::is_temporary( [ 'exception' => get_class( $e ), 'code' => $e->getCode() ] );
+	}
+
 	/** Missing setting, rejected key, or used-up credit: only the site owner can fix it. */
 	public static function is_account( array $context ): bool {
 		$code = (int) ( $context['code'] ?? 0 );

@@ -333,7 +333,7 @@ class Admin {
 				<button type="button" class="button" data-ss-fetch>Fetch YouTube data</button>
 				<button type="button" class="button" data-ss-run="1">Dry-run now</button>
 				<button type="button" class="button" data-ss-complete-all title="Create articles in the target languages that published videos do not have yet">Complete missing languages</button>
-				<button type="button" class="button" data-ss="outdated" data-ss-process data-video="" data-mode="refresh" title="Rewrites old AI articles with the latest prompt. Slug, status, categories, and tags stay the same."<?php echo $outdated ? '' : ' hidden'; ?>>Update old articles to prompt <?php echo esc_html( Prompt::VERSION ); ?> (<?php echo (int) $outdated; ?>)</button>
+				<button type="button" class="button" data-ss="outdated" data-ss-process data-video="" data-mode="refresh" title="Rewrites old AI articles with the latest prompt. Slug, status, categories, and tags stay the same. Articles edited by hand are skipped."<?php echo $outdated ? '' : ' hidden'; ?>>Update old articles to prompt <?php echo esc_html( Prompt::VERSION ); ?> (<?php echo (int) $outdated; ?>)</button>
 				<button type="button" class="button" data-ss-sync hidden>Run directly on this page</button>
 			</div>
 			<p class="ss-help"><strong>Process now</strong>: find new videos, fetch transcripts, write articles<?php echo Settings::get( 'ai_enabled' ) ? ' with AI' : ' without AI'; ?>, then <?php echo 'draft' === Settings::get( 'publish_mode' ) ? 'save them as drafts' : 'publish them'; ?>. At most <?php echo (int) Settings::get( 'max_videos_per_run' ); ?> videos per click.</p>
@@ -434,7 +434,7 @@ class Admin {
 			$post_ids = array_merge( $post_ids, array_values( Languages::posts_map( $r ) ) );
 		}
 		if ( $post_ids && function_exists( '_prime_post_caches' ) ) {
-			_prime_post_caches( array_unique( $post_ids ), true, false );
+			_prime_post_caches( array_unique( $post_ids ), true, true ); // The meta tells which articles were edited.
 		}
 		$targets = Languages::targets();
 
@@ -564,7 +564,9 @@ class Admin {
 			echo '<button type="button" class="button button-small button-primary" data-ss-process data-mode="complete" data-video="' . esc_attr( $vid ) . '" data-langs="' . esc_attr( implode( ',', $missing ) ) . '">Create missing languages (' . esc_html( strtoupper( implode( ', ', $missing ) ) ) . ')</button>';
 		}
 		if ( $posts && '' !== (string) $r['model'] && Prompt::VERSION !== (string) $r['prompt_version'] && in_array( $status, [ 'published', 'scheduled', 'drafted' ], true ) ) {
-			echo '<button type="button" class="button button-small" data-ss-process data-mode="refresh" data-video="' . esc_attr( $vid ) . '" title="Rewrites the article with the latest prompt. Slug and status stay the same.">Update to prompt ' . esc_html( Prompt::VERSION ) . '</button>';
+			$edited  = strtoupper( implode( ', ', array_keys( Manual_Edits::of( $posts ) ) ) );
+			$confirm = '' !== $edited ? ' data-confirm="' . esc_attr( "These articles may have been edited by hand: {$edited}. The update replaces their text. Continue?" ) . '"' : '';
+			echo '<button type="button" class="button button-small" data-ss-process data-mode="refresh" data-video="' . esc_attr( $vid ) . '"' . $confirm . ' title="Rewrites the article with the latest prompt. Slug and status stay the same.">Update to prompt ' . esc_html( Prompt::VERSION ) . '</button>';
 		}
 		if ( $posts && Polylang_Bridge::active() ) {
 			echo '<button type="button" class="button button-small" data-ss-repair data-video="' . esc_attr( $vid ) . '">Fix language (Polylang)</button>';

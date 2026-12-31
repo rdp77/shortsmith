@@ -48,9 +48,10 @@ class Index_Now {
 		if ( 'publish' !== get_post_status( $post_id ) || ! self::wanted( $post_id ) ) {
 			return;
 		}
-		$vid = (string) get_post_meta( $post_id, '_shortsmith_video_id', true );
-		$url = (string) get_permalink( $post_id );
-		$key = self::key();
+		$vid  = (string) get_post_meta( $post_id, '_shortsmith_video_id', true );
+		$url  = (string) get_permalink( $post_id );
+		$key  = self::key();
+		$file = self::key_url( $url, $key );
 
 		// Not Http::json(): a successful answer has no JSON body.
 		$res  = wp_remote_post(
@@ -58,7 +59,7 @@ class Index_Now {
 			[
 				'timeout' => 15,
 				'headers' => [ 'Content-Type' => 'application/json; charset=utf-8' ],
-				'body'    => wp_json_encode( [ 'host' => (string) wp_parse_url( $url, PHP_URL_HOST ), 'key' => $key, 'keyLocation' => self::home() . "/{$key}.txt", 'urlList' => [ $url ] ] ),
+				'body'    => wp_json_encode( [ 'host' => (string) wp_parse_url( $url, PHP_URL_HOST ), 'key' => $key, 'keyLocation' => $file, 'urlList' => [ $url ] ] ),
 			]
 		);
 		$code = (int) wp_remote_retrieve_response_code( $res );
@@ -72,7 +73,7 @@ class Index_Now {
 		if ( $again ) {
 			wp_schedule_single_event( time() + HOUR_IN_SECONDS, self::HOOK, [ $post_id, $try + 1 ] );
 		}
-		$hint = 403 === $code ? ' The key file could not be verified: check that ' . self::home() . "/{$key}.txt opens in a browser." : '';
+		$hint = 403 === $code ? " The key file could not be verified: check that {$file} opens in a browser." : '';
 		Logger::warning( 'indexnow_failed', "IndexNow did not accept {$url}: {$error}." . $hint . ( $again ? ' Tried again in about 1 hour.' : '' ), $vid );
 	}
 
@@ -100,6 +101,12 @@ class Index_Now {
 		header( 'X-Robots-Tag: noindex' );
 		echo $m[1]; // phpcs:ignore WordPress.Security.EscapeOutput
 		exit;
+	}
+
+	/** The key file must be on the host of the article: Polylang can use one domain per language. */
+	private static function key_url( string $url, string $key ): string {
+		$p = (array) wp_parse_url( $url );
+		return ( $p['scheme'] ?? 'https' ) . '://' . ( $p['host'] ?? '' ) . ( isset( $p['port'] ) ? ":{$p['port']}" : '' ) . wp_parse_url( self::home(), PHP_URL_PATH ) . "/{$key}.txt";
 	}
 
 	/** Not home_url(): Polylang adds the language to it. */

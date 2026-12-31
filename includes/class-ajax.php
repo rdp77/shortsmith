@@ -10,6 +10,8 @@ defined( 'ABSPATH' ) || exit;
 class Ajax {
 	const NONCE = 'shortsmith_ajax';
 
+	private const IN_TRASH = 'The articles of this video are in the trash. Restore them first.';
+
 	public static function boot(): void {
 		foreach ( [ 'test_ai', 'test_youtube', 'test_supadata', 'test_mail', 'test_sentry', 'run_start', 'run_sync', 'cancel_job', 'fetch_videos', 'progress', 'reveal_secret', 'fetch_transcript', 'test_polylang', 'repair_polylang', 'replace_thumbnails', 'list_models' ] as $a ) {
 			add_action( 'wp_ajax_shortsmith_' . $a, [ self::class, 'handle_' . $a ] );
@@ -447,6 +449,9 @@ class Ajax {
 		if ( ! $posts ) {
 			return 'This video has no source article yet. Create its article first.';
 		}
+		if ( ! Publisher::live( $posts ) ) {
+			return self::IN_TRASH;
+		}
 		if ( ! Languages::missing( $langs ?: Languages::targets(), $posts ) ) {
 			return 'This video already has every target language.';
 		}
@@ -457,11 +462,14 @@ class Ajax {
 	private static function check_refresh( string $vid ): string {
 		global $wpdb;
 		if ( '' === $vid ) {
-			return Pipeline::outdated_count() ? '' : 'Every AI article already uses prompt ' . Prompt::VERSION . '.';
+			return Pipeline::outdated_count() ? '' : 'Every AI article already uses prompt ' . Prompt::VERSION . ', was edited by hand, or is in the trash.';
 		}
 		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT status, model, posts_json, post_id_id, post_id_en FROM ' . Db::table( 'videos' ) . ' WHERE video_id = %s', $vid ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
 		if ( ! $row || ! Languages::posts_map( $row ) ) {
 			return 'This video has no article yet.';
+		}
+		if ( ! Publisher::live( Languages::posts_map( $row ) ) ) {
+			return self::IN_TRASH;
 		}
 		if ( '' === (string) $row['model'] ) {
 			return 'This article was created without AI, so there is nothing to update.';

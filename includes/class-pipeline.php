@@ -29,6 +29,9 @@ class Pipeline {
 	/** Whether the rest of the job waits for a new request. */
 	private bool $paused = false;
 
+	/** Whether a temporary failure plans another try. Not for a dry-run (the retry would publish) or an update of old articles. */
+	private bool $retries = false;
+
 	/** @var array<string,array<string,array>> video ID => language => draft or error, see write(). */
 	private array $drafts = [];
 
@@ -434,6 +437,8 @@ class Pipeline {
 		$s   = Settings::all();
 		$ai  = $use_ai ?? ! empty( $s['ai_enabled'] );
 
+		$this->retries = ! $dry;
+
 		$adopted = Post_Sync::adopt( $row );
 		if ( null !== $adopted ) {
 			return $adopted;
@@ -452,8 +457,8 @@ class Pipeline {
 			try {
 				$transcript = Transcripts::ensure( $row );
 			} catch ( \Throwable $e ) {
-				if ( 429 === $e->getCode() || $e->getCode() >= 500 ) {
-					throw $e; // Temporary: "failed" is retried by the next run, "needs_transcript" waits for the admin.
+				if ( Failure::temporary( $e ) ) {
+					throw $e; // "failed" is retried automatically, "needs_transcript" waits for the admin.
 				}
 				$transcript_e = $e->getMessage();
 				Logger::warning( 'transcript_failed', 'Could not fetch the transcript: ' . $transcript_e, $vid, Logger::exception_context( $e, [ 'mode' => Settings::get( 'supadata_mode' ) ] ) );
@@ -561,16 +566,21 @@ class Pipeline {
 			// HTTP 429 (rate limit / quota) is temporary and not the video's fault: do not use up its 3 attempts.
 			$limited  = 429 === (int) $e->getCode();
 			$attempts = (int) $row['attempts'] + ( $limited ? 0 : 1 );
-			$retry    = $limited && ! $dry && Scheduler::retry_later( $vid ) ? ' It is tried again in about ' . Scheduler::RETRY_HOURS . ' hours.' : '';
+			$retry    = $this->plan_retry( $vid, $e );
 			$this->update( $id, [ 'status' => 'failed', 'attempts' => $attempts, 'error' => mb_substr( "[{$step}] " . $e->getMessage(), 0, 500 ) ] );
 			Logger::error(
 				'process_failed',
 				"Could not process the video, failed at step {$step}: " . $e->getMessage() . $retry,
 				$vid,
-				Logger::exception_context( $e, [ 'step' => $step, 'attempt' => $attempts, 'action_needed' => $limited ? ! $dry && '' === $retry : $attempts >= self::MAX_ATTEMPTS, 'mode' => $ai ? 'ai' : 'plain', 'dry_run' => $dry ] )
+				Logger::exception_context( $e, [ 'step' => $step, 'attempt' => $attempts, 'action_needed' => '' === $retry && ( $limited ? ! $dry : $attempts >= self::MAX_ATTEMPTS ), 'mode' => $ai ? 'ai' : 'plain', 'dry_run' => $dry ] )
 			);
 			return 'failed';
 		}
+	}
+
+	/** Plans another try after a temporary failure. @return string Note for the log, '' when nothing was planned. */
+	private function plan_retry( string $vid, \Throwable $e ): string {
+		return $this->retries && Failure::temporary( $e ) && Scheduler::retry_later( $vid ) ? ' It is tried again in about ' . Scheduler::RETRY_HOURS . ' hours.' : '';
 	}
 
 	/**
@@ -669,9 +679,9 @@ class Pipeline {
 						throw $e;
 					}
 					$last  = $e;
-					$retry = 429 === (int) $e->getCode() && Scheduler::retry_later( $vid ) ? ' Tried again in about ' . Scheduler::RETRY_HOURS . ' hours.' : '';
+					$retry = $this->plan_retry( $vid, $e );
 					$draft = [ 'done' => true, 'error' => mb_substr( $e->getMessage(), 0, 150 ) . $retry ];
-					Logger::warning( 'language_failed', "The {$name} version could not be created: " . $e->getMessage(), $vid, Logger::exception_context( $e, [ 'lang' => $lang, 'action_needed' => 429 === (int) $e->getCode() && '' === $retry ] ) );
+					Logger::warning( 'language_failed', "The {$name} version could not be created: " . $e->getMessage(), $vid, Logger::exception_context( $e, [ 'lang' => $lang, 'action_needed' => $this->retries && 429 === (int) $e->getCode() && '' === $retry ] ) );
 				}
 				$this->drafts[ $vid ][ $lang ] = $draft;
 				$this->checkpoint();
@@ -748,6 +758,9 @@ class Pipeline {
 				$draft = [ 'article' => $parsed[ $lang ], 'model' => $res['model'], 'rewrote' => true ] + $draft;
 			}
 		} catch ( \Throwable $e ) {
+			if ( '' !== $this->plan_retry( (string) $row['video_id'], $e ) ) {
+				throw $e; // Better a finished article in a few hours than a weak draft now.
+			}
 			Logger::warning( 'rewrite_failed', 'The rewrite failed, using the first draft: ' . $e->getMessage(), (string) $row['video_id'], Logger::exception_context( $e, [ 'draft_issues' => $issues ] ) );
 		}
 		return $draft;
@@ -804,6 +817,7 @@ class Pipeline {
 					// Skip heavy columns (transcript, payload): only needed for videos actually processed, fetched in complete_one().
 					$rows = (array) $wpdb->get_results( "SELECT id, video_id, title, posts_json, post_id_id, post_id_en FROM {$t} WHERE status IN ('published','scheduled','drafted') AND ( posts_json IS NOT NULL OR post_id_id > 0 OR post_id_en > 0 ) ORDER BY updated_at ASC, id ASC", ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
 					$rows = array_values( array_filter( $rows, fn( $r ) => Languages::posts_map( $r ) && Languages::missing( $targets, Languages::posts_map( $r ) ) ) );
+					$rows = self::usable( $rows, false );
 					$rows = array_slice( $rows, 0, $limit ?: max( 1, (int) Settings::get( 'max_videos_per_run' ) ) );
 				}
 
@@ -846,9 +860,12 @@ class Pipeline {
 		$posts = Languages::posts_map( $row );
 
 		$missing = Languages::missing( $targets, $posts );
-		if ( ! $missing || ! $posts ) {
+		$live    = Publisher::live( $posts );
+		if ( ! $missing || ! $live ) {
 			return 'skipped';
 		}
+
+		$this->retries = true;
 
 		$step = 'provider';
 		try {
@@ -864,7 +881,7 @@ class Pipeline {
 			}
 
 			$step   = 'source_article';
-			$source = $this->source_article( $row, $posts );
+			$source = $this->source_article( $live );
 			if ( ! $source ) {
 				throw new \RuntimeException( 'The source article was not found.' );
 			}
@@ -941,7 +958,7 @@ class Pipeline {
 					}
 					Lock::touch();
 					Progress::merge( [ 'processed' => $i, 'message' => 'Updating: ' . ( $row['title'] ?: $row['video_id'] ) ] );
-					$status = $this->refresh_one( $row );
+					$status = $this->refresh_one( $row, '' !== $only );
 					if ( $this->paused ) {
 						break;
 					}
@@ -956,25 +973,47 @@ class Pipeline {
 		return $stats;
 	}
 
+	/**
+	 * Videos with at least one article that is not in the trash (and, with $skip_edited, not changed by hand).
+	 *
+	 * @param array[] $rows Rows with the columns of Languages::posts_map().
+	 */
+	private static function usable( array $rows, bool $skip_edited ): array {
+		global $wpdb;
+		if ( ! $rows ) {
+			return [];
+		}
+		$edited  = $skip_edited ? 'OR e.meta_id IS NOT NULL' : '';
+		$blocked = array_map( 'intval', $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT p.ID FROM {$wpdb->posts} p JOIN {$wpdb->postmeta} v ON v.post_id = p.ID AND v.meta_key = '_shortsmith_video_id' LEFT JOIN {$wpdb->postmeta} e ON e.post_id = p.ID AND e.meta_key = %s WHERE p.post_status = 'trash' {$edited}", Manual_Edits::META ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL
+		return array_values( array_filter( $rows, static fn( $r ) => array_diff( Languages::posts_map( $r ), $blocked ) ) );
+	}
+
+	/** Articles an update may rewrite. Text changed by hand is only replaced when the admin asked for this video. */
+	private static function rewritable( array $posts, bool $requested ): array {
+		$live = Publisher::live( $posts );
+		return $requested ? $live : array_diff_key( $live, Manual_Edits::of( $live ) );
+	}
+
 	/** AI-made videos with articles written by an older prompt version. Last tried goes last, so failing ones never block the rest. */
 	public static function outdated( int $limit ): array {
 		global $wpdb;
-		return (array) $wpdb->get_results( $wpdb->prepare( 'SELECT id, video_id, title, posts_json, post_id_id, post_id_en FROM ' . Db::table( 'videos' ) . " WHERE status IN ('published','scheduled','drafted') AND model <> '' AND prompt_version <> %s ORDER BY updated_at ASC, id ASC LIMIT %d", Prompt::VERSION, $limit ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
+		$rows = (array) $wpdb->get_results( $wpdb->prepare( 'SELECT id, video_id, title, posts_json, post_id_id, post_id_en FROM ' . Db::table( 'videos' ) . " WHERE status IN ('published','scheduled','drafted') AND model <> '' AND prompt_version <> %s ORDER BY updated_at ASC, id ASC", Prompt::VERSION ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
+		return array_slice( self::usable( $rows, true ), 0, $limit );
 	}
 
 	public static function outdated_count(): int {
-		global $wpdb;
-		return (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . Db::table( 'videos' ) . " WHERE status IN ('published','scheduled','drafted') AND model <> '' AND prompt_version <> %s", Prompt::VERSION ) ); // phpcs:ignore WordPress.DB.PreparedSQL
+		return count( self::outdated( PHP_INT_MAX ) );
 	}
 
 	/** @return string refreshed | refreshed_partly | skipped | failed */
-	private function refresh_one( array $row ): string {
+	private function refresh_one( array $row, bool $requested ): string {
 		$vid   = (string) $row['video_id'];
 		$id    = (int) $row['id'];
-		$posts = Languages::posts_map( $row );
+		$posts = self::rewritable( Languages::posts_map( $row ), $requested );
 		if ( ! $posts ) {
 			return 'skipped';
 		}
+		$this->retries = false;
 
 		$step = 'transcript';
 		try {
@@ -1006,13 +1045,17 @@ class Pipeline {
 				throw new \RuntimeException( 'Every new version failed the quality gate, the old articles were kept: ' . implode( '; ', $soft ) );
 			}
 
-			$step    = 'publish';
-			$updated = $this->publisher->update_posts( $row, $good, $posts );
+			$step  = 'publish';
+			$posts = self::rewritable( $posts, $requested ); // Again: an article can be edited while the AI writes.
+			if ( ! $posts ) {
+				return 'skipped';
+			}
+			$updated = $this->publisher->update_posts( $row, array_intersect_key( $good, $posts ), $posts );
 			foreach ( $updated as $pid ) {
 				Publisher::stamp_model( (int) $pid, $model );
 			}
 
-			// The version is only bumped when every language was refreshed, so the rest is retried next time.
+			// The version is only bumped when every language that may be rewritten was refreshed, so the rest is retried next time.
 			$complete = count( $updated ) === count( $posts );
 			$notes    = array_merge( $soft, $failed ? [ 'Failed: ' . strtoupper( implode( ', ', array_keys( $failed ) ) ) ] : [] );
 			$this->update(
@@ -1037,24 +1080,18 @@ class Pipeline {
 		}
 	}
 
-	/** Source article for completing languages: from the stored payload, or from an existing post. */
-	private function source_article( array $row, array $posts ): ?array {
-		$payload = json_decode( (string) ( $row['payload'] ?? '' ), true );
-		if ( is_array( $payload ) ) {
-			foreach ( array_keys( $posts ) as $lang ) {
-				if ( ! empty( $payload[ $lang ]['content_html'] ) ) {
-					return self::as_source( (string) $lang, [ 'title' => (string) $payload[ $lang ]['title'], 'content_html' => (string) $payload[ $lang ]['content_html'], 'faq' => (array) ( $payload[ $lang ]['faq'] ?? [] ), 'categories' => array_values( Terms::of_post( (int) $posts[ $lang ], 'category' ) ) ] );
-				}
-			}
-		}
-
-		// Payload was pruned: rebuild from the post (strip the embed, FAQ, related links, and AI note).
+	/**
+	 * Source article for completing languages: the article as it is on the site now, with the changes made by hand,
+	 * but without the embed, FAQ, related links, AI note, and block editor comments.
+	 */
+	private function source_article( array $posts ): ?array {
 		foreach ( $posts as $lang => $pid ) {
 			$post = get_post( (int) $pid );
 			if ( ! $post ) {
 				continue;
 			}
 			$html = (string) $post->post_content;
+			$html = preg_replace( '/<!--.*?-->/s', '', $html ) ?? $html;
 			$html = preg_replace( '/\[shortsmith_video[^\]]*\]/', '', $html ) ?? $html;
 			$html = preg_replace( '#<section class="shortsmith-(faq|related)">.*?</section>#s', '', $html ) ?? $html;
 			$html = preg_replace( '#<p class="shortsmith-ai-note">.*?</p>#s', '', $html ) ?? $html;

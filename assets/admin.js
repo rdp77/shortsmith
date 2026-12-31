@@ -578,7 +578,7 @@
 	// Process one video straight from the list (with AI / without AI / dry-run).
 	document.addEventListener('click', function (e) {
 		var b = e.target.closest('[data-ss-process]');
-		if (!b) { return; }
+		if (!b || (b.dataset.confirm && !confirm(b.dataset.confirm))) { return; }
 		start({ dry: b.dataset.dry || '0', video_id: b.dataset.video, mode: b.dataset.mode, langs: b.dataset.langs || '' }, [b]);
 	});
 

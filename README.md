@@ -132,7 +132,7 @@ flowchart TD
     WE --> END
 ```
 
-Any unexpected error marks the video `failed`; it is retried on the next run (up to 3 attempts; HTTP 429 rate limits do not use up an attempt and are tried again after about 6 hours, up to 4 times). An email is sent when no retry is left. A separate cleanup cron runs daily.
+Any unexpected error marks the video `failed`; it is retried on the next run (up to 3 attempts; rate limits, timeouts, and server errors are tried again after about 6 hours, up to 4 times, and HTTP 429 does not use up an attempt). An email is sent when no retry is left. A separate cleanup cron runs daily.
 
 **Job queue.** Heavy work (creating, completing, and refreshing articles, dry-runs, the weekly run) waits in the `shortsmith_jobs` table and runs one job at a time; the Job card lists waiting jobs and can cancel them. **Fetch YouTube data** runs directly, or waits when a job is running. Quick actions (marking Shorts, pulling to draft, transcripts, Polylang repair) always run immediately. A job stays in the table until it is finished. When its PHP process dies, it continues automatically after about 10 minutes and keeps the languages that were already written; after 4 deaths at the same point it is removed and reported in the Log.
 
